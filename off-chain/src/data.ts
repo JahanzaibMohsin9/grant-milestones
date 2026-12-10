@@ -24,7 +24,7 @@ export type Milestone = {
   amount: bigint;
   /** Evidence must be submitted by this time. */
   deadline: number;
-  /** blake2b-256 of the milestone's terms document (32 bytes, hex). */
+  /** SHA-256 of the milestone's terms document (32 bytes, hex). */
   termsHash: string;
 };
 

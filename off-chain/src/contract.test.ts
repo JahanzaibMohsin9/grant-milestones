@@ -128,7 +128,17 @@ describe("grant parameter checks (W1–W9)", () => {
           { amount: 5_000_000n, deadline: 2 * DAY, termsHash: "bb".repeat(32) },
         ],
       },
-      /strictly increase/,
+      /more than the review period/,
+    ],
+    [
+      "deadlines closer than the review period",
+      {
+        milestones: [
+          { amount: 5_000_000n, deadline: 2 * DAY, termsHash: "aa".repeat(32) },
+          { amount: 5_000_000n, deadline: 9 * DAY, termsHash: "bb".repeat(32) },
+        ],
+      },
+      /more than the review period/,
     ],
     ["no vesting duration", { vestingDuration: 0 }, /vestingDuration/],
     ["no claim window", { claimWindow: 0 }, /claimWindow/],

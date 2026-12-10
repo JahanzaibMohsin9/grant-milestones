@@ -11,6 +11,7 @@ import {
 } from "@meshsdk/core";
 
 import type { CommitteeDeployment } from "./committee.js";
+import { retryingProvider } from "./chain.js";
 import { GrantContract } from "./contract.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
@@ -128,7 +129,32 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       : new YaciProvider(config.url);
   }
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
-  return new BlockfrostProvider("url" in config ? config.url : config.projectId);
+  const provider = new BlockfrostProvider("url" in config ? config.url : config.projectId);
+  return steadyAddressReads(retryingProvider(provider));
+}
+
+/**
+ * A load-balanced public indexer may answer an address query from a replica
+ * that is behind, with an empty list for an address that holds UTxOs. An
+ * empty answer is asked again twice before it is believed (failed requests
+ * are already retried by `retryingProvider`).
+ */
+function steadyAddressReads<P extends BlockfrostProvider>(provider: P): P {
+  const read = provider.fetchAddressUTxOs.bind(provider);
+  provider.fetchAddressUTxOs = (async (...args: Parameters<typeof read>) => {
+    let last: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const utxos = await read(...args);
+        if (utxos.length > 0 || attempt === 2) return utxos;
+      } catch (err) {
+        last = err;
+      }
+      await wait(2000 * (attempt + 1));
+    }
+    throw last;
+  }) as typeof read;
+  return provider;
 }
 
 /**
@@ -186,6 +212,10 @@ export function deploymentFile(): string {
 export type DeploymentFile = {
   settings: SettingsDeployment;
   committees?: Record<string, CommitteeDeployment>;
+  /** Tokens grants may be paid in, by symbol (e.g. the preprod test stablecoin). */
+  assets?: Record<string, { policyId: string; assetName: string; decimals: number }>;
+  /** The demo DAO (scripts/demo-dao.ts): its validators and governance token. */
+  dao?: Record<string, string>;
 };
 
 export function loadDeployment(path = deploymentFile()): DeploymentFile | null {

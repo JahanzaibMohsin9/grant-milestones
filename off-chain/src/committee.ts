@@ -129,7 +129,9 @@ export async function launchCommittee(input: {
   const deployment: CommitteeDeployment = {
     seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
     authKeyHash: pubKeyHash,
-    applyDelay: input.applyDelay ?? 0,
+    // Membership changes wait a day by default, so members and grantees can see
+    // them coming before they take effect (the admin key is trusted; see spec).
+    applyDelay: input.applyDelay ?? 86_400_000,
     members: input.members,
     threshold: input.threshold,
   };
@@ -186,7 +188,15 @@ export async function committeeAuthorization(
 }
 
 /** The `dao_approval` script for one grant, driven by a DAO proposal policy. */
-export function daoApprovalScript(proposalPolicy: string, grantId: string): PlutusScript {
-  const code = applyParamsToScript(getBundledValidators().dao, [proposalPolicy, grantId], "Mesh");
+export function daoApprovalScript(
+  proposalPolicy: string,
+  grantPolicy: string,
+  grantId: string,
+): PlutusScript {
+  const code = applyParamsToScript(
+    getBundledValidators().dao,
+    [proposalPolicy, grantPolicy, grantId],
+    "Mesh",
+  );
   return { code, version: LANGUAGE_VERSION };
 }

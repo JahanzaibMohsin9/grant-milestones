@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
@@ -25,8 +26,9 @@ import { chainTime, launchSettings, ProtocolSettings } from "./settings.js";
 //      the grantee claims the vested stream → submit → approve the last
 //      milestone (the grant ends, its thread token is burned);
 //   2. a 2-of-3 committee approver: create → submit → the committee approves
-//      milestone 1 → milestone 2 expires → the committee claws it back to the
-//      refund address.
+//      milestone 1 → milestone 2 expires → an unrelated wallet claws it back
+//      to the refund address (clawback is permissionless, and the refund is
+//      tagged with the grant id).
 //
 // Gated like the scaffold's test: it runs only when a devnet is up
 // (INDEXER_URL, set by `just -f devnet/Justfile dev` or the devnet's
@@ -97,13 +99,21 @@ const terms = (n: number) => n.toString(16).padStart(2, "0").repeat(32);
   const members = [newWallet(provider), newWallet(provider), newWallet(provider)];
   let settings: ProtocolSettings;
   const contractFor = (wallet: MeshWallet) =>
-    new GrantContract({ provider, network, wallet, settings: settings.ref });
+    // A fresh devnet converts slots to times only ~5 min ahead (its safe zone).
+    new GrantContract({ provider, network, wallet, settings: settings.ref, ttl: 240_000 });
 
   /** Sign with the payer (and any extra signers), submit, wait for inclusion. */
   async function send(built: BuiltTx, signers: MeshWallet[] = []): Promise<string> {
     if (signers.length > 0) await built.sign({ signers });
     else await built.sign();
-    await built.submit();
+    try {
+      await built.submit();
+    } catch (err) {
+      // Show the ledger's reason, which the error's message leaves out.
+      const e = err as { details?: unknown; cause?: unknown };
+      console.error("submit refused:", inspect(e.cause ?? e.details, { depth: 8 }));
+      throw err;
+    }
     await waitForTx(provider, built.txHash);
     return built.txHash;
   }
@@ -231,8 +241,8 @@ const terms = (n: number) => n.toString(16).padStart(2, "0").repeat(32);
 
     const now = await chainTime(provider);
     const milestones: Milestone[] = [
-      { amount: 15n * ADA, deadline: now + 90_000, termsHash: terms(1) },
-      { amount: 25n * ADA, deadline: now + 120_000, termsHash: terms(2) },
+      { amount: 15n * ADA, deadline: now + 150_000, termsHash: terms(1) },
+      { amount: 25n * ADA, deadline: now + 210_000, termsHash: terms(2) },
     ];
 
     const funderContract = contractFor(funder);
@@ -272,18 +282,22 @@ const terms = (n: number) => n.toString(16).padStart(2, "0").repeat(32);
       (g) => g.datum.approved === 1,
     );
 
-    // Milestone 2 gets no evidence; once its deadline passes, the committee
-    // claws the remaining 25 ada back to the refund address.
-    await expect(funderContract.clawback(grant, two)).rejects.toThrow(/Not expired/);
+    // Milestone 2 gets no evidence. Once its deadline passes, anyone may
+    // return what is left: here a wallet with no role in this grant, paying
+    // the fee, with no committee signature at all.
+    const bystander = contractFor(approver);
+    await expect(bystander.clawback(grant)).rejects.toThrow(/Not expired/);
     await waitUntil(provider, grant.datum.milestones[0]!.deadline + 2000);
     const before = await lovelaceAt(provider, refundAddress);
-    await send(await funderContract.clawback(grant, two), [funder, members[0]!, members[2]!]);
+    const refundTx = await send(await bystander.clawback(grant));
     await poll(
       () => funderContract.getGrant(grantId),
       (g) => g === undefined,
     );
     const after = await lovelaceAt(provider, refundAddress);
-    // The refund (25 ada + the deposit) less the fee the funder paid.
-    expect(after - before).toBeGreaterThan(25n * ADA);
+    // The whole refund (25 ada + the 2-ada deposit) arrives: the bystander paid the fee.
+    expect(after - before).toBe(27n * ADA);
+    const refund = (await provider.fetchUTxOs(refundTx)).find((u) => u.output.address === refundAddress);
+    expect(refund?.output.plutusData).toBeDefined();
   }, 600_000);
 });

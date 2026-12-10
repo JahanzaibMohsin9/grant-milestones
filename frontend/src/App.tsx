@@ -18,6 +18,8 @@ import {
   readSettings,
   setup,
 } from "./chain";
+import { ADA_INFO, amount, infoOf, knownAssets, toQuantity, unitOf } from "./assets";
+import { Dashboard } from "./Dashboard";
 
 const DAY = 86_400_000;
 const ADA = 1_000_000n;
@@ -86,7 +88,7 @@ function Dapp() {
   const [grants, setGrants] = useState<GrantState[]>([]);
   const [streams, setStreams] = useState<StreamState[]>([]);
   const [me, setMe] = useState<Connected | null>(null);
-  const [tab, setTab] = useState<"grants" | "new" | "streams" | "protocol">("grants");
+  const [tab, setTab] = useState<"dashboard" | "grants" | "new" | "streams" | "protocol">("dashboard");
   const [toast, setToast] = useState<Toast | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -162,7 +164,8 @@ function Dapp() {
       <nav>
         {(
           [
-            ["grants", `Grants (${grants.length})`],
+            ["dashboard", "Dashboard"],
+            ["grants", `Open grants (${grants.length})`],
             ["new", "Fund a grant"],
             ["streams", "My streams"],
             ["protocol", "Protocol"],
@@ -186,6 +189,7 @@ function Dapp() {
           </button>
         </div>
       )}
+      {tab === "dashboard" && <Dashboard reader={reader} provider={provider} />}
       {tab === "grants" && <GrantList grants={grants} me={me} busy={busy} run={run} />}
       {tab === "new" && <NewGrant me={me} config={config} busy={busy} run={run} />}
       {tab === "streams" && <Streams streams={streams} me={me} busy={busy} run={run} />}
@@ -218,8 +222,8 @@ function GrantCard({ grant, me, busy, run }: { grant: GrantState; me: Connected 
   const isApprover = me && datum.approver.kind === "key" && datum.approver.hash === me.keyHash;
   const grace = datum.evidence ? datum.reviewPeriod : 0;
   const expired = current ? now > current.deadline + grace : false;
-  const unit = datum.asset.policyId === "" ? "₳" : `× ${short(datum.asset.policyId)}`;
-  const fmt = (q: bigint) => (datum.asset.policyId === "" ? ada(q) : `${q} ${unit}`);
+  const windowOpen = current ? now < current.deadline + datum.reviewPeriod : false;
+  const fmt = (q: bigint) => amount(datum.asset, q);
   const total = datum.approved + datum.milestones.length;
 
   return (
@@ -230,7 +234,7 @@ function GrantCard({ grant, me, busy, run }: { grant: GrantState; me: Connected 
       </div>
       <div className="meta">
         <span>Grantee {datum.grantee.kind === "key" ? short(datum.grantee.hash) : `script ${short(datum.grantee.hash)}`}</span>
-        <span>Approver {datum.approver.kind === "key" ? short(datum.approver.hash) : `committee ${short(datum.approver.hash)}`}</span>
+        <span>Approver {datum.approver.kind === "key" ? short(datum.approver.hash) : `script ${short(datum.approver.hash)}`}</span>
       </div>
       <ol className="milestones">
         {Array.from({ length: datum.approved }, (_, i) => (
@@ -273,21 +277,33 @@ function GrantCard({ grant, me, busy, run }: { grant: GrantState; me: Connected 
           </button>
         </div>
       )}
-      {isApprover && (
+      {current && (
+        <div className="meta">
+          <span>
+            {expired
+              ? "Expired: anyone can return the funds to the refund address."
+              : `Approver decides by ${date(current.deadline + datum.reviewPeriod)}`}
+          </span>
+        </div>
+      )}
+      {me && (isApprover || expired) && (
         <div className="row">
-          <button
-            disabled={busy || !datum.evidence}
-            onClick={() => run("Approve milestone", () => me!.contract.approveMilestone(grant))}
-          >
-            Approve & stream {current ? fmt(current.amount) : ""}
-          </button>
+          {isApprover && (
+            <button
+              disabled={busy || !datum.evidence || !windowOpen}
+              title={windowOpen ? "" : "The decision window has closed"}
+              onClick={() => run("Approve milestone", () => me!.contract.approveMilestone(grant))}
+            >
+              Approve & stream {current ? fmt(current.amount) : ""}
+            </button>
+          )}
           <button
             className="danger"
             disabled={busy || !expired}
-            title={expired ? "" : "Possible after the deadline (plus review period)"}
-            onClick={() => run("Claw back", () => me!.contract.clawback(grant))}
+            title={expired ? "Returns everything left to the refund address" : "Possible after the deadline (plus review period)"}
+            onClick={() => run("Return funds", () => me!.contract.clawback(grant))}
           >
-            Claw back
+            Return funds (clawback)
           </button>
         </div>
       )}
@@ -308,8 +324,11 @@ function NewGrant({ me, config, busy, run }: { me: Connected | null; config: Pro
   const [vestDays, setVestDays] = useState("30");
   const [claimDays, setClaimDays] = useState("90");
   const [reviewDays, setReviewDays] = useState("7");
+  const assets = knownAssets();
+  const [assetUnit, setAssetUnit] = useState(unitOf(ADA_INFO));
+  const asset = assets.find((a) => unitOf(a) === assetUnit) ?? ADA_INFO;
 
-  const total = rows.reduce((acc, r) => acc + BigInt(Math.round(Number(r.amount || 0) * 1e6)), 0n);
+  const total = rows.reduce((acc, r) => acc + toQuantity(asset, r.amount), 0n);
   const fee = config ? grantFee(total, config.feeBps) : 0n;
   const set = (i: number, k: keyof Row, v: string) =>
     setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
@@ -318,7 +337,7 @@ function NewGrant({ me, config, busy, run }: { me: Connected | null; config: Pro
     const now = Date.now();
     const milestones: Milestone[] = await Promise.all(
       rows.map(async (r) => ({
-        amount: BigInt(Math.round(Number(r.amount) * 1e6)),
+        amount: toQuantity(asset, r.amount),
         deadline: now + Number(r.days) * DAY,
         termsHash: await sha256Hex(r.terms),
       })),
@@ -326,6 +345,7 @@ function NewGrant({ me, config, busy, run }: { me: Connected | null; config: Pro
     const { built } = await me!.contract.createGrant({
       grantee: { kind: "key", hash: keyOf(grantee) },
       approver: { kind: "key", hash: keyOf(approver || me!.address) },
+      asset: { policyId: asset.policyId, assetName: asset.assetName },
       milestones,
       vestingDuration: Number(vestDays) * DAY,
       claimWindow: Number(claimDays) * DAY,
@@ -342,6 +362,18 @@ function NewGrant({ me, config, busy, run }: { me: Connected | null; config: Pro
         grantee's evidence, as a stream that vests over the vesting period. Missed milestones can be
         clawed back to you.
       </p>
+      {assets.length > 1 && (
+        <label>
+          Paid in
+          <select value={assetUnit} onChange={(e) => setAssetUnit(e.target.value)}>
+            {assets.map((a) => (
+              <option key={unitOf(a)} value={unitOf(a)}>
+                {a.policyId === "" ? "ada (₳)" : `${a.symbol} · ${short(a.policyId)}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Grantee address
         <input value={grantee} onChange={(e) => setGrantee(e.target.value)} placeholder="addr_test1…" />
@@ -354,7 +386,7 @@ function NewGrant({ me, config, busy, run }: { me: Connected | null; config: Pro
         <thead>
           <tr>
             <th>#</th>
-            <th>Amount (₳)</th>
+            <th>Amount ({infoOf(asset).symbol})</th>
             <th>Deadline (days)</th>
             <th>Deliverable</th>
             <th />
@@ -389,7 +421,9 @@ function NewGrant({ me, config, busy, run }: { me: Connected | null; config: Pro
         <label>Review period (days)<input value={reviewDays} onChange={(e) => setReviewDays(e.target.value)} /></label>
       </div>
       <div className="summary">
-        Locks {ada(total)} (+ {ada(2n * ADA)} refundable deposit) · protocol fee {ada(fee)}
+        Locks {amount(asset, total)}
+        {asset.policyId === "" && ` (+ ${ada(2n * ADA)} refundable deposit)`} · protocol fee {amount(asset, fee)}
+        {asset.policyId !== "" && " · token outputs also carry the ledger's min-ada (about 1.5 ₳ each), paid by whoever builds the transaction"}
       </div>
       <button disabled={busy || !me || !grantee} onClick={() => run("Fund grant", build)}>
         {me ? "Lock funds & create grant" : "Connect a wallet first"}
@@ -411,7 +445,7 @@ function Streams({ streams, me, busy, run }: { streams: StreamState[]; me: Conne
         return (
           <div className="card" key={`${st.utxo.input.txHash}#${st.utxo.input.outputIndex}`}>
             <div className="row between">
-              <h3>{a.policyId === "" ? ada(a.total) : `${a.total} tokens`}</h3>
+              <h3>{amount(a, a.total)}</h3>
               <span className="pill">{pct.toFixed(0)}% vested</span>
             </div>
             <div className="bar"><div style={{ width: `${pct}%` }} /></div>

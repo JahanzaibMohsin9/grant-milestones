@@ -3,6 +3,7 @@ import {
   GrantContract,
   hasBundledBlueprint,
   ProtocolSettings,
+  retryingProvider,
   type SettingsDeployment,
   settingsRefFor,
 } from "grant-milestones-off-chain";
@@ -15,15 +16,26 @@ export type Network = "preview" | "preprod" | "mainnet";
 export const NETWORK = (import.meta.env.VITE_CARDANO_NETWORK ?? "preprod") as Network;
 const NETWORK_ID = NETWORK === "mainnet" ? 1 : 0;
 
+/** What the off-chain CLI and demos record per network. */
+export type DeploymentFile = {
+  settings: SettingsDeployment;
+  /** Tokens grants may be paid in, by symbol (e.g. the preprod test stablecoin). */
+  assets?: Record<string, { policyId: string; assetName: string; decimals: number }>;
+};
+
 // Every deployment the CLI recorded; the one for this network is used.
-const deployments = import.meta.glob<{ settings: SettingsDeployment }>(
-  "../../off-chain/deployments/*.json",
-  { eager: true, import: "default" },
-);
+const deployments = import.meta.glob<DeploymentFile>("../../off-chain/deployments/*.json", {
+  eager: true,
+  import: "default",
+});
+
+export function deploymentFile(): DeploymentFile | null {
+  const entry = Object.entries(deployments).find(([path]) => path.endsWith(`/${NETWORK}.json`));
+  return entry ? entry[1] : null;
+}
 
 export function deployment(): SettingsDeployment | null {
-  const entry = Object.entries(deployments).find(([path]) => path.endsWith(`/${NETWORK}.json`));
-  return entry ? entry[1].settings : null;
+  return deploymentFile()?.settings ?? null;
 }
 
 export type Setup =
@@ -66,7 +78,8 @@ export function setup(): Setup {
       problem: `No deployment for ${NETWORK}: off-chain/deployments/${NETWORK}.json is missing.`,
     };
   }
-  return { ok: true, provider, deployment: d };
+  // Public indexers rate-limit: retry instead of reading a busy answer as "empty".
+  return { ok: true, provider: retryingProvider(provider), deployment: d };
 }
 
 /** A read-only contract (no wallet): addresses, grants, streams. */
@@ -112,7 +125,12 @@ export async function connect(
   return { name, wallet, address, keyHash, contract };
 }
 
+const EXPLORER = NETWORK === "mainnet" ? "https://cardanoscan.io" : `https://${NETWORK}.cardanoscan.io`;
+
 export function explorerTx(hash: string): string {
-  const host = NETWORK === "mainnet" ? "cardanoscan.io" : `${NETWORK}.cardanoscan.io`;
-  return `https://${host}/transaction/${hash}`;
+  return `${EXPLORER}/transaction/${hash}`;
+}
+
+export function explorerToken(unit: string): string {
+  return `${EXPLORER}/token/${unit}`;
 }

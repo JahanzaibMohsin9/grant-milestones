@@ -6,5 +6,37 @@
     },
     "authKeyHash": "9cbbbd37f8040a82f1529b3bb10e76f98b9965333be7a5d2d785196c",
     "applyDelay": 0
+  },
+  "committees": {
+    "board": {
+      "seedUtxo": {
+        "txHash": "cb556292cd6cf46036279cc92b2a0353208da2e93311398cf2ad693cea723e70",
+        "outputIndex": 0
+      },
+      "authKeyHash": "9cbbbd37f8040a82f1529b3bb10e76f98b9965333be7a5d2d785196c",
+      "applyDelay": 86400000,
+      "members": [
+        "2c6778a63da9023b046d3b40d4703525d02bcc5f34e0ceb522974227",
+        "c21d7a027c7d296e0403a5b1e3502bca7353194e50872763f641bef8",
+        "7a011b8e849a0f3b75d598dd74c7abbe007da697afaa5985a9f8bd24"
+      ],
+      "threshold": 2
+    }
+  },
+  "assets": {
+    "tUSD": {
+      "policyId": "fe5d4bfefa83462dea0769bfcfeb5355d2e699fb9a9d2ca71e615221",
+      "assetName": "74555344",
+      "decimals": 6
+    }
+  },
+  "dao": {
+    "governanceToken": "fe5d4bfefa83462dea0769bfcfeb5355d2e699fb9a9d2ca71e615221474f56",
+    "settingsPolicy": "62c24ba2197bf2b786398fdd4725ddf26294ab455fc7f005f5cb922b",
+    "stakeValidator": "b2a657ca57e8bbd37bce81394f465dbb5e1f7a7666846a92e12a883b",
+    "proposalValidator": "36bce7815f6f27deeb66f899717ad1753c4d3b6b8b6a0d1c4446f18b",
+    "voteValidator": "e72f6f10ecb1fae56d3ee19eab894fb1bf8b42e1f675f35e9f856760",
+    "demoGrant": "7d1302c485d0447eca0c7904d2750af78f5657ada79c8c4b11b1198a51da087a",
+    "demoApprover": "92f8baefbb061a3fdc242902bfb3cb8ca57414d6a491ed8846327324"
   }
 }

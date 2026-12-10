@@ -34,7 +34,7 @@ import { launchSettings } from "./settings.js";
 //   grants                                     list open grants
 //   submit <grantId> <evidence>                grantee: attach evidence
 //   approve <grantId>                          approver: release a tranche
-//   clawback <grantId>                         approver: refund an expired grant
+//   clawback <grantId>                         anyone: refund an expired grant
 //   streams [grantee]                          list tranche streams
 //   claim <txHash#index>                       grantee: claim a stream
 

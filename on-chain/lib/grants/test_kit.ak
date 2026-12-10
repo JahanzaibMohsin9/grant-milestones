@@ -378,23 +378,33 @@ pub fn last_milestone_datum() -> GrantDatum {
 
 // -------------------------------------------------------- clawback tx
 
+/// The clawback refund: tagged with the grant id, as the grant requires.
 pub fn refund_output(amount: Int) -> Output {
+  refund_of(from_lovelace(amount))
+}
+
+pub fn refund_of(value: Assets) -> Output {
+  let tag: Data = gid()
   Output {
     address: key_address(funder_key),
-    value: from_lovelace(amount),
-    datum: NoDatum,
+    value,
+    datum: InlineDatum(tag),
     reference_script: None,
   }
 }
 
-/// Claw back `datum` at time `t` (one-hour window).
+/// Claw back `datum` at time `t` (one-hour window): the refund holds
+/// everything the grant held except its thread token. Signed by nobody in
+/// particular: clawback is permissionless.
 pub fn clawback_tx_at(datum: GrantDatum, t: Int) -> Transaction {
+  let held = grant_value(datum)
+    |> assets.merge(from_asset(own_policy, gid(), -1))
   Transaction {
     ..placeholder,
     inputs: [grant_input(datum)],
-    outputs: [refund_output(rules.total(datum.milestones))],
+    outputs: [refund_of(held)],
     mint: from_asset(own_policy, gid(), -1),
-    extra_signatories: [approver_key],
+    extra_signatories: [stranger_key],
   }
     |> at(t, t + hour)
 }

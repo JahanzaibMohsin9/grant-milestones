@@ -8,13 +8,15 @@ use aiken/fuzz
 use aiken/interval
 use cardano/address.{Address, Inline, VerificationKey}
 use cardano/assets.{add, from_asset, from_lovelace}
-use cardano/transaction.{Output, Transaction}
+use cardano/transaction.{
+  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
+}
 use grants/rules
 use grants/test_kit.{
   ada, advanced, approve_tx, approve_tx_for, approver_key, at, clawback_tx_at,
   committee, create_tx, day, fee_output, gid, grant_datum, grant_input,
   grant_output, grant_ref, grantee_key, hour, junk, key_address,
-  last_milestone_datum, now, own_policy, params, replace_output, seed,
+  last_milestone_datum, now, own_policy, params, refund_of, replace_output, seed,
   settings_input, stranger_key, stream_output, submit_tx, terms, usd_datum,
   with_evidence, with_outputs, with_withdrawal,
 }
@@ -105,6 +107,22 @@ test create_fails_with_unordered_deadlines() fail {
   let datum = grant_datum()
   expect [a, b, c] = datum.milestones
   run_create(create_with_datum(GrantDatum { ..datum, milestones: [b, a, c] }))
+}
+
+test create_fails_with_deadlines_closer_than_the_review_period() fail {
+  // 10 days apart with a 10-day review: approving milestone 1 late could leave
+  // no time to submit milestone 2.
+  run_create(
+    create_with_datum(GrantDatum { ..grant_datum(), review_period: 10 * day }),
+  )
+}
+
+test create_succeeds_with_deadlines_just_past_the_review_period() {
+  run_create(
+    create_with_datum(
+      GrantDatum { ..grant_datum(), review_period: 10 * day - 1 },
+    ),
+  )
 }
 
 test create_fails_with_a_short_terms_hash() fail {
@@ -399,7 +417,7 @@ test approve_succeeds_on_the_last_milestone_and_burns() {
 }
 
 test approve_succeeds_after_the_deadline() {
-  // Late approval is the approver's call; the grantee is not penalised.
+  // Within the review period after the deadline, the approver may still decide.
   let late = now + 15 * day
   approve(
     approve_tx()
@@ -421,13 +439,58 @@ test approve_fails_without_the_approver() fail {
   approve(Transaction { ..approve_tx(), extra_signatories: [grantee_key] })
 }
 
-test approve_fails_while_paused() fail {
+test approve_fails_after_the_review_period() fail {
+  // The decision window is closed (deadline + 7 days review): only Clawback.
+  let late = now + 17 * day
+  approve(
+    approve_tx()
+      |> at(late - hour + 1, late + 1)
+      |> replace_output(
+          0,
+          stream_output(with_evidence(grant_datum()), 100 * ada, late),
+        ),
+  )
+}
+
+test approve_succeeds_at_the_end_of_the_review_period() {
+  let late = now + 17 * day
+  approve(
+    approve_tx()
+      |> at(late - hour, late)
+      |> replace_output(
+          0,
+          stream_output(with_evidence(grant_datum()), 100 * ada, late),
+        ),
+  )
+}
+
+test approve_succeeds_while_paused() {
+  // Pausing stops new grants only; it can never run out a live grant's clock.
   approve(
     Transaction {
       ..approve_tx(),
       reference_inputs: [settings_input(True, 100)],
     },
   )
+}
+
+test approve_succeeds_without_settings() {
+  approve(Transaction { ..approve_tx(), reference_inputs: [] })
+}
+
+test approve_fails_spending_a_vesting_utxo() fail {
+  // An existing stream spent alongside could take the new tranche as its
+  // "continuation" and be released unvested.
+  let tx = approve_tx()
+  let stream = stream_output(with_evidence(grant_datum()), 100 * ada, now)
+  let old = Input {
+    output_reference: OutputReference {
+      transaction_id: #"5151515151515151515151515151515151515151515151515151515151515151",
+      output_index: 0,
+    },
+    output: stream,
+  }
+  approve(Transaction { ..tx, inputs: [old, ..tx.inputs] })
 }
 
 test approve_fails_without_evidence() fail {
@@ -655,12 +718,68 @@ test clawback_succeeds_after_the_review_period() {
   clawback(clawback_tx_at(with_evidence(grant_datum()), deadline + 7 * day + 1))
 }
 
-test clawback_fails_without_the_approver() fail {
+test clawback_succeeds_submitted_by_anyone() {
+  // After the window nothing else can happen to the funds, so anyone may
+  // return them: a lost approver key never strands a grant.
   clawback(
     Transaction {
       ..clawback_tx_at(grant_datum(), deadline + 1),
-      extra_signatories: [grantee_key],
+      extra_signatories: [],
     },
+  )
+}
+
+test clawback_succeeds_for_a_stablecoin_grant() {
+  clawback(clawback_tx_at(usd_datum(), deadline + 1))
+}
+
+test clawback_fails_without_the_grant_tag() fail {
+  let tx = clawback_tx_at(grant_datum(), deadline + 1)
+  expect [refund] = tx.outputs
+  clawback(tx |> replace_output(0, Output { ..refund, datum: NoDatum }))
+}
+
+test clawback_fails_tagged_for_another_grant() fail {
+  let tx = clawback_tx_at(grant_datum(), deadline + 1)
+  expect [refund] = tx.outputs
+  let other: Data = #"00"
+  clawback(
+    tx |> replace_output(0, Output { ..refund, datum: InlineDatum(other) }),
+  )
+}
+
+test clawback_fails_with_junk_in_the_refund() fail {
+  let tx = clawback_tx_at(grant_datum(), deadline + 1)
+  expect [refund] = tx.outputs
+  clawback(
+    tx
+      |> replace_output(
+          0,
+          Output { ..refund, value: assets.merge(refund.value, junk()) },
+        ),
+  )
+}
+
+test clawback_fails_with_a_reference_script() fail {
+  let tx = clawback_tx_at(grant_datum(), deadline + 1)
+  expect [refund] = tx.outputs
+  clawback(
+    tx |> replace_output(0, Output { ..refund, reference_script: Some(#"00") }),
+  )
+}
+
+test clawback_fails_keeping_the_min_ada() fail {
+  // A stablecoin grant's ada goes home too, not to whoever builds the tx.
+  let tx = clawback_tx_at(usd_datum(), deadline + 1)
+  clawback(
+    tx
+      |> replace_output(
+          0,
+          refund_of(
+            from_lovelace(1 * ada)
+              |> add(test_kit.usd_policy, test_kit.usd_name, 600 * ada),
+          ),
+        ),
   )
 }
 
@@ -800,6 +919,7 @@ test prop_total_is_the_sum(amounts via any_amounts()) {
   )
   rules.total(ms) == list.foldl(amounts, 0, fn(a, acc) { a + acc }) && rules.milestones_well_formed(
     ms,
+    0,
   )
 }
 

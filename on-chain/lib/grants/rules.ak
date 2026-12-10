@@ -55,14 +55,18 @@ pub fn asset_qty(value: Assets, datum: GrantDatum) -> Int {
   assets.quantity_of(value, datum.asset_policy, datum.asset_name)
 }
 
-/// W2–W4: positive amounts, 32-byte terms hashes, strictly increasing deadlines.
-pub fn milestones_well_formed(milestones: List<Milestone>) -> Bool {
+/// W2–W4: positive amounts, 32-byte terms hashes, and deadlines more than
+/// `gap` (the review period) apart, so a milestone's decision window always
+/// closes before the next deadline and a late approval can never leave the
+/// grantee without time to submit.
+pub fn milestones_well_formed(milestones: List<Milestone>, gap: Int) -> Bool {
   when milestones is {
     [] -> True
     [m] -> milestone_ok(m)
     [a, b, ..rest] ->
-      milestone_ok(a) && a.deadline < b.deadline && milestones_well_formed(
+      milestone_ok(a) && a.deadline + gap < b.deadline && milestones_well_formed(
         [b, ..rest],
+        gap,
       )
   }
 }
@@ -77,7 +81,7 @@ pub fn datum_well_formed(datum: GrantDatum) -> Bool {
   and {
     n >= 1,
     n <= max_milestones,
-    milestones_well_formed(datum.milestones),
+    milestones_well_formed(datum.milestones, datum.review_period),
     datum.approved == 0,
     datum.evidence == None,
     datum.vesting_duration > 0,
@@ -242,7 +246,7 @@ pub fn validate_spend(
         tx,
       )
     Clawback { refund_ix } ->
-      validate_clawback(datum, own_policy, gid, refund_ix, tx)
+      validate_clawback(datum, own, own_policy, gid, refund_ix, tx)
   }
 }
 
@@ -280,7 +284,9 @@ pub fn validate_submit(
   }
 }
 
-/// `Approve`: release the current tranche into a library vesting stream.
+/// `Approve`: release the current tranche into a library vesting stream,
+/// within the milestone's decision window. Not gated by the pause flag: pausing
+/// stops new grants only, so the operator can never run out a grant's clock.
 pub fn validate_approve(
   params: GrantParams,
   datum: GrantDatum,
@@ -297,7 +303,6 @@ pub fn validate_approve(
       tx.extra_signatories,
       tx.withdrawals,
     )
-  expect !read_config(params, tx).paused
   expect Some(_) = datum.evidence
   expect [current, ..rest] = datum.milestones
 
@@ -305,6 +310,23 @@ pub fn validate_approve(
   expect Finite(lo) = tx.validity_range.lower_bound.bound_type
   expect Finite(hi) = tx.validity_range.upper_bound.bound_type
   expect hi - lo <= max_validity_ms
+  // The decision window closes at the deadline plus the review period; from
+  // then on the milestone has expired and only Clawback remains. The two
+  // windows never overlap, so whoever builds a transaction cannot pick
+  // between them.
+  expect hi <= current.deadline + datum.review_period
+
+  // No vesting UTxO is spent alongside: the library accepts any output with
+  // the same datum as a vesting continuation, so a fresh tranche must never be
+  // able to stand in for another stream's (it would release that stream
+  // unvested), and an approver script cannot double as a stream's `Cancel`.
+  expect
+    !list.any(
+      tx.inputs,
+      fn(input) {
+        input.output.address.payment_credential == Script(params.vesting_hash)
+      },
+    )
 
   // The tranche: a contracts-library linear vesting UTxO for the grantee.
   expect Some(stream) = list.at(tx.outputs, vesting_ix)
@@ -382,21 +404,24 @@ pub fn valid_stream(
   }
 }
 
-/// `Clawback`: after the current milestone expired, every remaining tranche
+/// `Clawback`: after the current milestone expired, everything the grant holds
 /// goes back to the refund address and the grant ends.
+///
+/// Anyone may submit it. Once the decision window has closed the milestone can
+/// never be approved, so returning the funds is the only possible outcome; not
+/// needing the approver means a lost key, a dead committee or a DAO grant can
+/// never strand them. The refund itself is pinned: the refund address, an
+/// inline datum naming the grant (no output can satisfy two clawbacks, and a
+/// script treasury is never sent a datum-less output by accident), nothing but
+/// ada and the grant asset, and at least everything the grant held.
 pub fn validate_clawback(
   datum: GrantDatum,
+  own: Output,
   own_policy: PolicyId,
   gid: AssetName,
   refund_ix: Int,
   tx: Transaction,
 ) -> Bool {
-  expect
-    authorization.is_authorized(
-      datum.approver,
-      tx.extra_signatories,
-      tx.withdrawals,
-    )
   expect [current, ..] = datum.milestones
 
   // Expired: past the deadline, plus the review period if evidence came in.
@@ -408,9 +433,14 @@ pub fn validate_clawback(
   expect lo > current.deadline + grace
 
   expect Some(refund) = list.at(tx.outputs, refund_ix)
+  let tag: Data = gid
   and {
     refund.address == datum.refund_address,
-    asset_qty(refund.value, datum) >= total(datum.milestones),
+    refund.datum == InlineDatum(tag),
+    refund.reference_script == None,
+    is_clean(refund.value, datum, ada_policy_id),
+    assets.lovelace_of(refund.value) >= assets.lovelace_of(own.value),
+    asset_qty(refund.value, datum) >= asset_qty(own.value, datum),
     assets.quantity_of(tx.mint, own_policy, gid) == -1,
   }
 }

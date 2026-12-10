@@ -2,6 +2,7 @@ import {
   applyParamsToScript,
   type Asset,
   type BuiltTx,
+  minCoin,
   mint,
   networkConfig,
   type NetworkInput,
@@ -95,7 +96,11 @@ const MIN_FEE_OUTPUT = 1_000_000n;
 /** Parameters of a new grant. Times are milliseconds. */
 export type CreateGrantParams = {
   grantee: Credential;
-  approver: Credential;
+  /**
+   * The approver, or a function of the new grant's id for an approver script
+   * bound to one grant (a `dao_approval`).
+   */
+  approver: Credential | ((grantId: string) => Credential);
   /** Where a clawback sends the funds; default the payer's change address. */
   refundAddress?: string;
   /** Default ada. */
@@ -137,12 +142,30 @@ export type GrantContractInput = {
   wallet: TxWallet;
   /** The protocol's Settings instance (pause flag and fee). */
   settings: SettingsRef;
+  /**
+   * How long submit and approve transactions stay valid, ms (default
+   * `TX_TTL_MS`). A fresh devnet only converts slots a few minutes ahead.
+   */
+  ttl?: number;
 };
+
+/**
+ * The contracts-library linear vesting validator every tranche is paid into
+ * (`@contracts-library/meshjs` 0.2.0). Pinned: a library upgrade that changed
+ * it would silently move every grant to a new script address, so it fails
+ * loudly instead.
+ */
+export const VESTING_HASH = "22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1";
 
 /** The grant script for a Settings instance (protocol-wide, one per deployment). */
 export function grantScript(settings: SettingsRef): PlutusScript {
   const vesting = vestingScript();
   const vestingHash = resolveScriptHash(vesting.code, vesting.version);
+  if (vestingHash !== VESTING_HASH) {
+    throw new Error(
+      `contracts-library vesting hash changed (${vestingHash}); grants are bound to ${VESTING_HASH}`,
+    );
+  }
   const code = applyParamsToScript(
     getBundledValidators().grant,
     [settings.policyId, settings.tokenName, vestingHash],
@@ -166,8 +189,10 @@ export function assertGrantParams(p: CreateGrantParams): void {
     if (!/^[0-9a-f]{64}$/.test(m.termsHash)) {
       throw new Error(`Milestone ${i + 1}: terms hash must be 32 bytes of hex`);
     }
-    if (i > 0 && m.deadline <= p.milestones[i - 1]!.deadline) {
-      throw new Error(`Milestone ${i + 1}: deadlines must strictly increase`);
+    if (i > 0 && m.deadline <= p.milestones[i - 1]!.deadline + p.reviewPeriod) {
+      throw new Error(
+        `Milestone ${i + 1}: its deadline must be more than the review period after the previous one`,
+      );
     }
   });
   if (!(p.vestingDuration > 0)) throw new Error("vestingDuration must be positive");
@@ -180,6 +205,17 @@ export function assertGrantParams(p: CreateGrantParams): void {
 }
 
 /** An output's assets as a map from unit to quantity. */
+/** Lovelace per byte of a UTxO (`coinsPerUTxOByte`): the same on every public network. */
+const COINS_PER_UTXO_BYTE = 4310;
+
+/** The least lovelace a grant output holding `value` with `datum` needs. */
+function grantMinLovelace(address: string, value: Record<string, bigint>, datum: GrantDatum): bigint {
+  return minCoin(
+    output({ address, value, datum: { type: "inline", data: grantDatumToData(datum) } }),
+    { coinsPerUtxoSize: COINS_PER_UTXO_BYTE },
+  );
+}
+
 function toValue(amount: Asset[]): Record<string, bigint> {
   const value: Record<string, bigint> = {};
   for (const a of amount) value[a.unit] = (value[a.unit] ?? 0n) + BigInt(a.quantity);
@@ -198,16 +234,20 @@ export class GrantContract {
   /** Where every grant lives. */
   readonly address: string;
   readonly networkId: number;
+  readonly network: NetworkInput;
   private readonly provider: GrantProvider;
   private readonly wallet: TxWallet;
   private readonly settings: SettingsRef;
   private readonly builder: TxBuilder;
+  private readonly ttl: number;
 
   constructor(input: GrantContractInput) {
     this.provider = input.provider;
     this.wallet = input.wallet;
     this.settings = input.settings;
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
+    this.ttl = input.ttl ?? TX_TTL_MS;
+    this.network = input.network;
     this.networkId = networkConfig(input.network).networkId;
     this.script = grantScript(input.settings);
     this.policyId = resolveScriptHash(this.script.code, this.script.version);
@@ -310,7 +350,7 @@ export class GrantContract {
     const asset = p.asset ?? ADA_ASSET;
     const datum: GrantDatum = {
       grantee: p.grantee,
-      approver: p.approver,
+      approver: typeof p.approver === "function" ? p.approver(grantId) : p.approver,
       refundAddress: p.refundAddress ?? changeAddress,
       asset,
       milestones: p.milestones,
@@ -338,7 +378,17 @@ export class GrantContract {
         address: this.address,
         value: isAda
           ? { lovelace: total + ADA_GRANT_DEPOSIT, ...thread }
-          : { [assetUnit(asset)]: total, ...thread },
+          : {
+              // Enough ada for the datum at its largest (with evidence), so
+              // later outputs of the grant never need more than it holds.
+              lovelace: grantMinLovelace(
+                this.address,
+                { [assetUnit(asset)]: total, ...thread },
+                { ...datum, evidence: "00".repeat(MAX_EVIDENCE_BYTES) },
+              ),
+              [assetUnit(asset)]: total,
+              ...thread,
+            },
         datum: { type: "inline", data: grantDatumToData(datum) },
         label: "grant",
       }),
@@ -375,11 +425,16 @@ export class GrantContract {
     if (!current) throw new Error("The grant has no milestone left");
     const now = await this.now(auth);
     // The validity range's upper bound (a slot start) must not pass the deadline.
-    const lastSlot = this.builder.slotAt(Math.min(current.deadline, now + TX_TTL_MS), "down");
+    const lastSlot = this.builder.slotAt(Math.min(current.deadline, now + this.ttl), "down");
     if (this.builder.timeAt(lastSlot) <= now) {
       throw new Error("The current milestone's deadline has passed");
     }
     const next: GrantDatum = { ...grant.datum, evidence };
+    // Evidence grows the datum: top the ada up if the grant no longer covers it
+    // (the validator allows more ada, never less).
+    const value = toValue(grant.utxo.output.amount);
+    const needed = grantMinLovelace(grant.utxo.output.address, value, next);
+    if ((value.lovelace ?? 0n) < needed) value.lovelace = needed;
     return this.builder.build(
       [
         spend.plutus({
@@ -390,7 +445,7 @@ export class GrantContract {
         }),
         output({
           address: grant.utxo.output.address,
-          value: grant.utxo.output.amount,
+          value,
           datum: { type: "inline", data: grantDatumToData(next) },
           label: "grant",
         }),
@@ -408,20 +463,25 @@ export class GrantContract {
    * Build the approver's transaction releasing the current milestone: its
    * tranche goes into a library vesting stream for the grantee, starting
    * now and ending `vestingDuration` later. The last approval burns the
-   * thread token and ends the grant. Refused while the protocol is paused.
+   * thread token and ends the grant. Possible until the deadline plus the
+   * review period; the protocol's pause flag does not affect it.
    */
   async approveMilestone(grant: GrantState, auth?: Authorization): Promise<BuiltTx> {
     const { datum } = grant;
     const [current, ...rest] = datum.milestones;
     if (!current) throw new Error("The grant has no milestone left");
     if (datum.evidence === null) throw new Error("No evidence submitted for this milestone");
-    const { utxo: settingsUtxo, config } = await this.settingsUtxo();
-    if (config.paused) throw new Error("The protocol is paused: approvals are on hold");
 
     const now = await this.now(auth);
     const firstSlot = this.builder.slotAt(now, "down");
     const start = this.builder.timeAt(firstSlot);
-    const lastSlot = this.builder.slotAt(start + TX_TTL_MS, "down");
+    const closes = current.deadline + datum.reviewPeriod;
+    if (start >= closes) {
+      throw new Error(
+        `The decision window closed at ${new Date(closes).toISOString()}: the milestone can only be clawed back`,
+      );
+    }
+    const lastSlot = this.builder.slotAt(Math.min(start + this.ttl, closes), "down");
 
     const stream: VestingDatum = {
       beneficiary: datum.grantee,
@@ -451,7 +511,6 @@ export class GrantContract {
         datum: { type: "inline", data: vestingDatumToData(stream) },
         label: "stream",
       }),
-      referenceInput({ utxo: settingsUtxo, label: "settings" }),
       authorizationParts(datum.approver, auth?.authorizer),
       ...(auth?.parts ?? []),
       validity({ invalidBefore: firstSlot, invalidHereafter: lastSlot }),
@@ -489,12 +548,12 @@ export class GrantContract {
   // ------------------------------------------------------------- clawback
 
   /**
-   * Build the approver's transaction ending an expired grant: every remaining
-   * tranche goes to the refund address fixed at creation, and the thread
-   * token is burned. Possible once the current deadline has passed (plus the
-   * review period when evidence was submitted).
+   * Build a transaction ending an expired grant: everything it holds goes to
+   * the refund address fixed at creation, tagged with the grant id, and the
+   * thread token is burned. Anyone may build it, once the current deadline has
+   * passed (plus the review period when evidence was submitted).
    */
-  async clawback(grant: GrantState, auth?: Authorization): Promise<BuiltTx> {
+  async clawback(grant: GrantState, auth?: Pick<Authorization, "now">): Promise<BuiltTx> {
     const { datum } = grant;
     const current = datum.milestones[0];
     if (!current) throw new Error("The grant has no milestone left");
@@ -516,14 +575,18 @@ export class GrantContract {
           redeemer: { data: (tx) => clawbackRedeemer(tx.output("refund")) },
           label: "grant-in",
         }),
-        output({ address: datum.refundAddress, value: refund, label: "refund" }),
+        output({
+          address: datum.refundAddress,
+          value: refund,
+          // The grant id as inline datum: required on-chain (see the spec).
+          datum: { type: "inline", data: grant.grantId },
+          label: "refund",
+        }),
         mint.plutus({
           script: this.script,
           redeemer: { data: burnRedeemer() },
           assets: { [grant.grantId]: -1n },
         }),
-        authorizationParts(datum.approver, auth?.authorizer),
-        ...(auth?.parts ?? []),
         validity({ invalidBefore: firstSlot }),
       ],
       { payer: this.wallet },

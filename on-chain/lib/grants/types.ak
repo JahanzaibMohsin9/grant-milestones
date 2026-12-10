@@ -10,10 +10,11 @@ use cardano/transaction.{OutputReference}
 pub type Milestone {
   /// Quantity of the grant asset paid when this milestone is approved.
   amount: Int,
-  /// POSIX ms. Evidence must be submitted by then; after it (plus the review
-  /// period when evidence was submitted) the approver may claw back.
+  /// POSIX ms. Evidence must be submitted by then. The approver decides by
+  /// `deadline + review_period`; after the deadline (plus the review period
+  /// when evidence was submitted) anyone may claw the grant back.
   deadline: Int,
-  /// blake2b-256 of the milestone's written terms (kept off-chain).
+  /// SHA-256 of the milestone's written terms (kept off-chain).
   terms_hash: ByteArray,
 }
 
@@ -22,10 +23,11 @@ pub type Milestone {
 pub type GrantDatum {
   /// Submits evidence; beneficiary of every vesting tranche.
   grantee: Credential,
-  /// Approves milestones and claws back expired grants. A key, or a script
+  /// Approves milestones and locks each vesting stream. A key, or a script
   /// credential satisfied by a withdraw-0 (committee, DAO, ...).
   approver: Credential,
-  /// The only place clawed-back funds may go. Fixed for the grant's life.
+  /// The only place clawed-back funds may go, tagged with the grant id as an
+  /// inline datum. Fixed for the grant's life.
   refund_address: Address,
   /// The asset the grant pays in ("" / "" for ada).
   asset_policy: PolicyId,
@@ -42,6 +44,7 @@ pub type GrantDatum {
   /// approver may recover what is left (library vesting `Cancel`).
   claim_window: Int,
   /// Extra ms the approver has after a deadline to review submitted evidence.
+  /// Consecutive deadlines must be further apart than this.
   review_period: Int,
 }
 
@@ -53,7 +56,7 @@ pub type GrantAction {
   /// vesting UTxO at `vesting_ix`; the rest continues at `continuation_ix`
   /// (ignored when this was the last milestone).
   Approve { vesting_ix: Int, continuation_ix: Int }
-  /// Approver recovers every remaining tranche to `refund_address` after the
+  /// Anyone returns everything the grant holds to `refund_address` once the
   /// current milestone expired.
   Clawback { refund_ix: Int }
 }
@@ -69,7 +72,8 @@ pub type GrantMintAction {
 
 /// Protocol configuration held by the contracts-library Settings instance.
 pub type ProtocolConfig {
-  /// Stops Create and Approve. Submit, Clawback and vesting claims still work.
+  /// Stops Create. Live grants are unaffected: Submit, Approve, Clawback and
+  /// vesting claims all keep working.
   paused: Bool,
   /// Protocol fee charged at creation, in basis points of the grant total.
   fee_bps: Int,

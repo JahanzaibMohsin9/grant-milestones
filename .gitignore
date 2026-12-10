@@ -33,3 +33,7 @@ Thumbs.db
 
 # Local editor/agent settings
 .claude/
+
+# Throwaway demo wallets for the preprod scripts (never commit)
+off-chain/.demo-wallets.json
+off-chain/.demo-logs/

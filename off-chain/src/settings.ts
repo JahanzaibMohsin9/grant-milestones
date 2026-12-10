@@ -61,8 +61,16 @@ export const SETTINGS_MIN_LOVELACE = 3_000_000n;
  * local clock can while the next block is pending.
  */
 export async function chainTime(fetcher: IFetcher): Promise<number> {
-  const block = await fetcher.get("blocks/latest");
-  return Number(block.time) * 1000;
+  // Public indexers occasionally drop a request or rate-limit: retry briefly.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const block = await fetcher.get("blocks/latest");
+      return Number(block.time) * 1000;
+    } catch (err) {
+      if (attempt >= 4) throw err;
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    }
+  }
 }
 
 /**

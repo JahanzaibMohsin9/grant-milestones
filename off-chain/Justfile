@@ -86,5 +86,17 @@ claim stream: _install
 demo: _install
     npx tsx scripts/demo.ts
 
+# A 2-of-3 committee approves a milestone (live; same setup as `demo`).
+demo-committee: _install
+    npx tsx scripts/demo-committee.ts
+
+# A DAO vote approves a milestone (live; about 25 minutes of phases).
+demo-dao: _install
+    npx tsx scripts/demo-dao.ts
+
+# A grant paid in a test stablecoin (live).
+demo-stablecoin: _install
+    npx tsx scripts/demo-stablecoin.ts
+
 clean:
     @rm -rf node_modules dist

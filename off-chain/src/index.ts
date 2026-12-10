@@ -11,4 +11,5 @@ export * from "./chain.js";
 export * from "./committee.js";
 export * from "./contract.js";
 export * from "./data.js";
+export * from "./history.js";
 export * from "./settings.js";

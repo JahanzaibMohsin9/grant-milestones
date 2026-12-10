@@ -96,3 +96,40 @@ export async function findSettingsUtxo(
   );
   return utxos.find((u) => u.output.plutusData !== undefined);
 }
+
+type RetryConfig = { __tries?: number; [key: string]: unknown };
+type HttpClient = {
+  request(config: RetryConfig): Promise<unknown>;
+  interceptors: {
+    response: {
+      use(ok: undefined, fail: (error: {
+        config?: RetryConfig;
+        response?: { status: number; headers?: Record<string, string> };
+      }) => Promise<unknown>): unknown;
+    };
+  };
+};
+
+/**
+ * Retries a Blockfrost-style provider's rate-limited (429), failed (5xx) and
+ * dropped requests with backoff, about 30 s in all. Needed because Mesh's
+ * `fetchAddressUTxOs` turns any error into an empty list: under a public
+ * indexer's rate limit, a funded wallet or a live Settings UTxO would read as
+ * missing. Works on the provider's HTTP client, so it covers every call.
+ */
+export function retryingProvider<P extends object>(provider: P, tries = 5): P {
+  const http = (provider as { _axiosInstance?: HttpClient })._axiosInstance;
+  if (!http?.interceptors) return provider;
+  http.interceptors.response.use(undefined, async (error) => {
+    const config = error.config;
+    const status = error.response?.status;
+    const retryable = status === undefined || status === 429 || status >= 500;
+    if (!config || !retryable || (config.__tries ?? 0) >= tries) throw error;
+    config.__tries = (config.__tries ?? 0) + 1;
+    const after = Number(error.response?.headers?.["retry-after"]);
+    const delay = Number.isFinite(after) && after > 0 ? after * 1000 : 1000 * 2 ** (config.__tries - 1);
+    await new Promise((r) => setTimeout(r, Math.min(delay, 16_000)));
+    return http.request(config);
+  });
+  return provider;
+}

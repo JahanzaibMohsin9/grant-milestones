@@ -237,11 +237,13 @@ card(56, 170, 410, 230, "Invariants (spec/grants.md)",
      "satisfaction). A unique token marks every real grant. No junk tokens. The fee is capped "
      "on-chain whatever Settings says.", OK, size=14)
 card(494, 170, 410, 230, "Evidence",
-     "101 Aiken tests (92 unit, 9 property-based) attack every rule: stolen tranches, rewritten "
-     "datums, fake vesting scripts, early clawback, late submission. Off-chain unit tests, and an "
-     "end-to-end run on a local devnet covering a key approver and a 2-of-3 committee.", ACCENT, size=14)
-para("Trust model: the approver decides whether work is done. The protocol makes that decision public, "
-     "evidence-backed and unable to move funds anywhere else.", 56, 110, 850, size=13, color=MUTED)
+     "Three independent reviews (value flow, authorization and time, library fit); every finding "
+     "fixed or documented in SECURITY.md, each with a test. 117 Aiken tests (108 unit, 9 "
+     "property-based) attack every rule, plus 38 off-chain tests and a devnet end-to-end run "
+     "for a key approver and a 2-of-3 committee.", ACCENT, size=14)
+para("Trust model: the approver decides whether work is done, within a fixed window. A DAO vote approves "
+     "only the grant it names. An expired milestone can be returned by anyone, only to the funder.",
+     56, 110, 850, size=13, color=MUTED)
 
 # 7. Business model ------------------------------------------------------
 slide("Business model: a small fee on grant volume", "Profitability")
@@ -271,15 +273,17 @@ card(345, 200, 270, 200, "DAOs & accelerators",
 card(634, 200, 270, 200, "White-label",
      "Each partner gets its own Settings instance: its own fee address, rate and pause "
      "switch. Same scripts, their brand.", WARN, size=15)
-para("Go-to-market: pilot with one grant committee on preprod, then a mainnet program; add reporting and "
-     "token grants (stablecoins) next.", 56, 120, 850, size=14, color=MUTED)
+para("Go-to-market: pilot with one grant committee on preprod, then a mainnet program paid in ada or "
+     "stablecoins, with a public dashboard every funder and community member can check.", 56, 120, 850,
+     size=14, color=MUTED)
 
 # 9. Roadmap -------------------------------------------------------------
 slide("Roadmap", "What's next")
 phases = [
-    ("Now (hackathon)", "Validators, committee + DAO approvers, CLI, web app, devnet e2e, preprod deployment", OK),
+    ("Now (hackathon)", "Live on preprod: key, 2-of-3 committee and DAO-vote approvals, stablecoin grants, "
+     "public dashboard; security review; devnet e2e", OK),
     ("Q1", "Pilot with a grant committee on preprod; committee signing in the web app; IPFS evidence upload", ACCENT),
-    ("Q2", "Independent audit; mainnet launch with stablecoin grants; reporting and CSV exports", WARN),
+    ("Q2", "Independent audit; mainnet launch (ada, USDM, iUSD); reporting and CSV exports", WARN),
     ("Q3+", "White-label partners; partial approvals; DAO proposal UI; analytics for funders", MUTED),
 ]
 y = 390
