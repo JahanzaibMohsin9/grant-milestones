@@ -21,6 +21,11 @@ export default defineConfig({
     dedupe: ["@meshsdk/core", "@contracts-library/meshjs"],
   },
   server: { port: 5173, fs: { allow: [".."] } },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    // Keep CommonJS modules in Node's load order: @harmoniclabs/cbor (under
+    // Mesh) has import cycles that break when Rollup hoists some of them.
+    commonjsOptions: { strictRequires: true },
+  },
   optimizeDeps: { esbuildOptions: { target: "es2022" } },
 });

@@ -1,6 +1,7 @@
 // The hosted web app's chain access: a Blockfrost-compatible API behind a
 // server-side key. The browser calls /api/chain/<path>; this forwards the
-// request to CHAIN_API_URL (or Blockfrost with BLOCKFROST_PROJECT_ID), so the
+// request to CHAIN_API_URL (a full endpoint, or a bare Demeter key), or to
+// Blockfrost with BLOCKFROST_PROJECT_ID, so the
 // key never reaches the page. (vercel.json rewrites /api/chain/<path> to this
 // function with the path in `p`.) Only the endpoints the app uses are passed on,
 // and answers are cached at the edge to spare the provider's rate limit.
@@ -29,8 +30,13 @@ function cacheFor(path: string): string {
 }
 
 function upstream(): { base: string; headers: Record<string, string> } | null {
-  const url = (process.env.CHAIN_API_URL ?? "").trim().replace(/\/+$/, "");
-  if (url) return { base: url, headers: {} };
+  const url = (process.env.CHAIN_API_URL ?? "").trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "");
+  if (url) {
+    // A bare Demeter key is taken as its Blockfrost-compatible endpoint, as the CLI does.
+    const network = (process.env.CHAIN_NETWORK ?? "preprod").trim();
+    const base = /^https?:\/\//.test(url) ? url : `https://${url}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
+    return { base, headers: {} };
+  }
   const id = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
   if (!id) return null;
   const net = id.startsWith("mainnet") ? "mainnet" : id.startsWith("preview") ? "preview" : "preprod";
@@ -58,14 +64,23 @@ export default async function handler(request: Request): Promise<Response> {
     if (value !== null) kept.set(key, value);
   }
   const qs = kept.toString();
-  const answer = await fetch(`${target.base}/${path}${qs ? `?${qs}` : ""}`, {
-    method: request.method,
-    headers: {
-      ...target.headers,
-      ...(write ? { "content-type": request.headers.get("content-type") ?? "application/cbor" } : {}),
-    },
-    body: write ? await request.arrayBuffer() : undefined,
-  });
+  let answer: Response;
+  try {
+    answer = await fetch(`${target.base}/${path}${qs ? `?${qs}` : ""}`, {
+      method: request.method,
+      headers: {
+        ...target.headers,
+        ...(write ? { "content-type": request.headers.get("content-type") ?? "application/cbor" } : {}),
+      },
+      body: write ? await request.arrayBuffer() : undefined,
+    });
+  } catch {
+    // The upstream URL embeds the key, so the error itself is not passed on.
+    return Response.json(
+      { status_code: 502, message: "The site's chain API could not be reached (check CHAIN_API_URL)" },
+      { status: 502 },
+    );
+  }
   const headers = new Headers({ "content-type": answer.headers.get("content-type") ?? "application/json" });
   if (!write && answer.ok) headers.set("cache-control", cacheFor(path));
   const retryAfter = answer.headers.get("retry-after");
