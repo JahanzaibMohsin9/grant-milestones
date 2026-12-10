@@ -1,0 +1,110 @@
+import { BlockfrostProvider, BrowserWallet, deserializeAddress } from "@meshsdk/core";
+import {
+  GrantContract,
+  hasBundledBlueprint,
+  ProtocolSettings,
+  type SettingsDeployment,
+  settingsRefFor,
+} from "grant-milestones-off-chain";
+
+// Browser wiring: a Blockfrost-compatible provider from the .env key, the
+// deployment recorded by the off-chain CLI, and a CIP-30 wallet.
+
+export type Network = "preview" | "preprod" | "mainnet";
+
+export const NETWORK = (import.meta.env.VITE_CARDANO_NETWORK ?? "preprod") as Network;
+const NETWORK_ID = NETWORK === "mainnet" ? 1 : 0;
+
+// Every deployment the CLI recorded; the one for this network is used.
+const deployments = import.meta.glob<{ settings: SettingsDeployment }>(
+  "../../off-chain/deployments/*.json",
+  { eager: true, import: "default" },
+);
+
+export function deployment(): SettingsDeployment | null {
+  const entry = Object.entries(deployments).find(([path]) => path.endsWith(`/${NETWORK}.json`));
+  return entry ? entry[1].settings : null;
+}
+
+export type Setup =
+  | { ok: true; provider: BlockfrostProvider; deployment: SettingsDeployment }
+  | { ok: false; problem: string };
+
+export function setup(): Setup {
+  if (!hasBundledBlueprint()) {
+    return { ok: false, problem: "No blueprint bundled. Run `just build` at the project root." };
+  }
+  const demeter = (import.meta.env.VITE_DEMETER_API_KEY ?? "").trim();
+  const blockfrost = (import.meta.env.VITE_BLOCKFROST_PROJECT_ID ?? "").trim();
+  let provider: BlockfrostProvider;
+  if (demeter) {
+    provider = new BlockfrostProvider(
+      `https://${demeter}.cardano-${NETWORK}.blockfrost-m1.demeter.run/api/v0`,
+    );
+  } else if (blockfrost) {
+    provider = new BlockfrostProvider(blockfrost);
+  } else {
+    return {
+      ok: false,
+      problem:
+        "No provider key. Copy frontend/.env.example to frontend/.env and set " +
+        "VITE_DEMETER_API_KEY or VITE_BLOCKFROST_PROJECT_ID.",
+    };
+  }
+  const d = deployment();
+  if (!d) {
+    return {
+      ok: false,
+      problem: `No deployment for ${NETWORK}: off-chain/deployments/${NETWORK}.json is missing.`,
+    };
+  }
+  return { ok: true, provider, deployment: d };
+}
+
+/** A read-only contract (no wallet): addresses, grants, streams. */
+export function readContract(provider: BlockfrostProvider, d: SettingsDeployment): GrantContract {
+  return new GrantContract({
+    provider,
+    network: NETWORK,
+    wallet: undefined as never,
+    settings: settingsRefFor(d, NETWORK_ID),
+  });
+}
+
+export function readSettings(provider: BlockfrostProvider, d: SettingsDeployment): ProtocolSettings {
+  return new ProtocolSettings({ provider, network: NETWORK, wallet: undefined as never, deployment: d });
+}
+
+export type Connected = {
+  name: string;
+  wallet: BrowserWallet;
+  address: string;
+  keyHash: string;
+  contract: GrantContract;
+};
+
+export async function connect(
+  name: string,
+  provider: BlockfrostProvider,
+  d: SettingsDeployment,
+): Promise<Connected> {
+  const wallet = await BrowserWallet.enable(name);
+  const networkId = await wallet.getNetworkId();
+  if (networkId !== NETWORK_ID) {
+    throw new Error(`Switch the wallet to ${NETWORK} (it is on network id ${networkId}).`);
+  }
+  const address = await wallet.getChangeAddress();
+  const keyHash = deserializeAddress(address).pubKeyHash;
+  const contract = new GrantContract({
+    provider,
+    network: NETWORK,
+    wallet,
+    settings: settingsRefFor(d, NETWORK_ID),
+  });
+  return { name, wallet, address, keyHash, contract };
+}
+
+export function explorerTx(hash: string): string {
+  const host = NETWORK === "mainnet" ? "cardanoscan.io" : `${NETWORK}.cardanoscan.io`;
+  return `https://${host}/transaction/${hash}`;
+}

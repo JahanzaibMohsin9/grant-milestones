@@ -1,5 +1,5 @@
-# Off-chain component (MeshJS + contracts-library, beta) — GiftCard gated by
-# the Settings protocol's pause flag
+# Off-chain component (MeshJS + contracts-library, beta): milestone grants
+# whose approved tranches stream through the library's linear vesting.
 # Part of grant-milestones
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
@@ -26,35 +26,60 @@ build: _install
 test: _install
     @npm run --silent test
 
-# Status: the loaded blueprint, env readiness and the current Settings value.
+# Status: blueprint, env, deployment (addresses, policy ids) and open grants.
 dev: _install
     npm run start
 
-# Launch the Settings instance (pause_protocol = false), owned by your wallet's
-# key, and save it to settings.json. Gift cards are bound to it. <delay> is the
-# minimum ms between proposing a change and applying it.
-settings-init delay="0": _install
-    npx tsx src/cli.ts settings-init {{delay}}
+status: _install
+    npx tsx src/cli.ts status
 
-# Pause the protocol: propose pause_protocol = true, then apply it.
+# Launch the protocol Settings (not paused, fee <bps> to your address), owned
+# by your wallet's key, saved under deployments/. <delay> is the minimum ms
+# between proposing a change and applying it.
+settings-init bps="0" delay="0": _install
+    npx tsx src/cli.ts settings-init {{bps}} {{delay}}
+
+# Pause or unpause the protocol (propose, then apply).
 pause: _install
     npx tsx src/cli.ts pause
 
-# Unpause the protocol: propose pause_protocol = false, then apply it.
 unpause: _install
     npx tsx src/cli.ts unpause
 
-# Create a gift card: mint a token and lock <lovelace> at the script address.
-# Submits to the local devnet if one is running (INDEXER_URL in ../.env), else
-# to Demeter (needs DEMETER_API_KEY). Needs MNEMONIC either way — see
-# .env.example.
-create token lovelace: _install
-    npx tsx src/cli.ts create {{token}} {{lovelace}}
+# Change the protocol fee (basis points, max 500).
+set-fee bps: _install
+    npx tsx src/cli.ts set-fee {{bps}}
 
-# Redeem the gift card produced by the create transaction <txhash>. Fails while
-# the protocol is paused.
-redeem txhash: _install
-    npx tsx src/cli.ts redeem {{txhash}}
+# Launch an M-of-N grant committee: `just committee-init board 2 <addr> <addr> <addr>`.
+committee-init name threshold +members: _install
+    npx tsx src/cli.ts committee-init {{name}} {{threshold}} {{members}}
+
+# Open a grant: `just create <grantee-addr> <approver-addr|committee:name> 100,200,300 30`
+# (ada per milestone, days between deadlines).
+create grantee approver amounts days="30": _install
+    npx tsx src/cli.ts create {{grantee}} {{approver}} {{amounts}} {{days}}
+
+grants: _install
+    npx tsx src/cli.ts grants
+
+# Grantee: attach evidence (an IPFS CID, a URL hash) to the current milestone.
+submit grant evidence: _install
+    npx tsx src/cli.ts submit {{grant}} {{evidence}}
+
+# Approver: release the current milestone into a vesting stream.
+approve grant: _install
+    npx tsx src/cli.ts approve {{grant}}
+
+# Approver: return an expired grant's remaining funds to its refund address.
+clawback grant: _install
+    npx tsx src/cli.ts clawback {{grant}}
+
+# Grantee: list streams, and claim what one has vested.
+streams who="": _install
+    npx tsx src/cli.ts streams {{who}}
+
+claim stream: _install
+    npx tsx src/cli.ts claim {{stream}}
 
 clean:
     @rm -rf node_modules dist

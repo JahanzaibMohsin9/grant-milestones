@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 import { config as loadDotenv } from "dotenv";
 import {
@@ -9,7 +10,8 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
+import type { CommitteeDeployment } from "./committee.js";
+import { GrantContract } from "./contract.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
@@ -38,9 +40,10 @@ export type ChainProvider = BlockfrostProvider | YaciProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost"; url: string }
+  | { kind: "blockfrost"; projectId: string };
 
-export type GiftCardEnv = {
+export type GrantEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
@@ -48,7 +51,7 @@ export type GiftCardEnv = {
 };
 
 export type EnvResult =
-  | { ok: true; env: GiftCardEnv }
+  | { ok: true; env: GrantEnv }
   | { ok: false; missing: string[] };
 
 /**
@@ -84,11 +87,13 @@ export function loadEnv(
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
   } else {
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
-    provider = {
-      kind: "blockfrost",
-      url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
-    };
+    const projectId = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
+    if (!apiKey && !projectId) {
+      missing.push("DEMETER_API_KEY or BLOCKFROST_PROJECT_ID (or start a local devnet: INDEXER_URL)");
+    }
+    provider = apiKey || !projectId
+      ? { kind: "blockfrost", url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey) }
+      : { kind: "blockfrost", projectId };
   }
 
   // A signing wallet is needed in both modes.
@@ -115,7 +120,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       : new YaciProvider(config.url);
   }
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
-  return new BlockfrostProvider(config.url);
+  return new BlockfrostProvider("url" in config ? config.url : config.projectId);
 }
 
 /**
@@ -126,7 +131,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * the latest block's time and slot.
  */
 export async function resolveNetwork(
-  env: GiftCardEnv,
+  env: GrantEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -160,19 +165,26 @@ export async function resolveNetwork(
 /**
  * Where the Settings deployment is persisted. It names public chain data (a
  * seed UTxO and a key hash), so committing it is safe; it is per network, and
- * a reset devnet needs a fresh `just settings-init`.
+ * a reset devnet needs a fresh `just settings-init`. CARDANO_NETWORK picks the
+ * file, so a devnet run never overwrites the preprod deployment.
  */
-export const DEPLOYMENT_FILE = "settings.json";
+export const DEPLOYMENT_FILE = `deployments/${process.env.CARDANO_NETWORK ?? "preview"}${
+  (process.env.INDEXER_URL ?? "").trim() ? "-devnet" : ""
+}.json`;
 
-export function loadDeployment(path = DEPLOYMENT_FILE): SettingsDeployment | null {
+/** Everything a network's deployment records: Settings and any committees. */
+export type DeploymentFile = {
+  settings: SettingsDeployment;
+  committees?: Record<string, CommitteeDeployment>;
+};
+
+export function loadDeployment(path = DEPLOYMENT_FILE): DeploymentFile | null {
   if (!existsSync(path)) return null;
-  return JSON.parse(readFileSync(path, "utf-8")) as SettingsDeployment;
+  return JSON.parse(readFileSync(path, "utf-8")) as DeploymentFile;
 }
 
-export function saveDeployment(
-  deployment: SettingsDeployment,
-  path = DEPLOYMENT_FILE,
-): void {
+export function saveDeployment(deployment: DeploymentFile, path = DEPLOYMENT_FILE): void {
+  mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
 }
 
@@ -180,7 +192,7 @@ export function saveDeployment(
  * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
  * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
  */
-export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
+export async function createWalletFromEnv(env: GrantEnv): Promise<{
   wallet: MeshWallet;
   provider: ChainProvider;
 }> {
@@ -201,14 +213,14 @@ export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
 
 /**
  * Wire up the provider, the wallet, the Settings instance in `deployment`, and
- * a GiftCardContract gated by it. Backend convenience; a frontend constructs
- * ProtocolSettings / GiftCardContract directly with its own wallet.
+ * a GrantContract bound to it. Backend convenience; a frontend constructs
+ * ProtocolSettings / GrantContract directly with its own wallet.
  */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
+export async function createGrantContractFromEnv(options: {
+  env: GrantEnv;
   deployment: SettingsDeployment;
 }): Promise<{
-  contract: GiftCardContract;
+  contract: GrantContract;
   settings: ProtocolSettings;
   wallet: MeshWallet;
   provider: ChainProvider;
@@ -218,7 +230,7 @@ export async function createGiftCardContractFromEnv(options: {
   const network = await resolveNetwork(env, provider);
 
   const settings = new ProtocolSettings({ provider, wallet, network, deployment });
-  const contract = new GiftCardContract({
+  const contract = new GrantContract({
     provider,
     network,
     wallet,

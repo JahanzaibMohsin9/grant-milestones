@@ -1,0 +1,24 @@
+# Frontend component (Vite + React + MeshJS CIP-30 wallet). Uses the
+# off-chain library's source and the deployment it records.
+# Part of grant-milestones
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# The off-chain library carries the blueprint in a generated module.
+_blueprint:
+    @just -f ../off-chain/Justfile _install
+    @cd ../off-chain && npm run --silent bundle-blueprint
+
+build: _install _blueprint
+    @npm run --silent build
+
+test: _install _blueprint
+    @npm run --silent typecheck
+
+# Run the app at http://localhost:5173 (needs .env with a provider key).
+dev: _install _blueprint
+    npm run dev
+
+clean:
+    @rm -rf node_modules dist

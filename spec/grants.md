@@ -217,3 +217,21 @@ Parameters: `proposal_policy` (the DAO's proposal validator hash), `grant_id`.
   move any grant's funds.
 - Ada beyond the milestone amounts (for example, the min-ada of a token grant)
   is not schedule-protected. It goes with the transaction that ends the grant.
+
+## Off-chain conventions
+
+These are choices of the off-chain builders (`off-chain/src/contract.ts`), not
+rules the validators enforce:
+
+- An ada grant locks its total plus a 2 ada deposit, so the grant UTxO keeps
+  its min-ada after each tranche leaves. Whoever ends the grant (last approval
+  or clawback) moves the deposit: the approver's change on the last approval,
+  the refund address on clawback.
+- Ada tranches are at least 2 ada each, so every vesting UTxO meets min-ada.
+- When the fee is below 1 ada, the fee output pays 1 ada (the validator only
+  requires *at least* the fee).
+- `terms_hash` is a 32-byte hash of the milestone's deliverable. The CLI and the
+  web app use SHA-256 of the deliverable text. Evidence is the UTF-8 bytes of
+  an IPFS CID (up to 64 bytes), or the SHA-256 of a longer URL.
+- Submit and Approve transactions are valid for 10 minutes. An approved
+  stream starts at the slot the approval's validity range starts at.
