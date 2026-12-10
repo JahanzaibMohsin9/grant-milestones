@@ -21,5 +21,6 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+- [`grants.md`](grants.md): the milestone grants protocol: grant validator,
+  committee and DAO approvers, and how they compose with the contracts-library
+  (linear vesting, settings, smart wallet, DAO).
