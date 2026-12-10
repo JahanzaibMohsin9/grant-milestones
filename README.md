@@ -105,14 +105,31 @@ Deployed with `just -f off-chain/Justfile settings-init 100`. Parameters are rec
 
 | Item | Value |
 |---|---|
-| Grant validator hash / grant token policy id | _pending deployment_ |
-| Grant script address | _pending deployment_ |
-| Settings (protocol config) policy id | _pending deployment_ |
-| Settings address | _pending deployment_ |
+| Grant validator hash = grant token policy id | `73f27e31fb689ac404ed68eb6e9f87e62cbce0b49529cc0302cbcd1c` |
+| Grant script address | `addr_test1wpelyl33ld5f43qya45wkm5lslnze08qkj2jnnqrqt9u68qsvp48e` |
+| Settings (protocol config) policy id = script hash | `839d37c3d874ca6e24288360d48d0f96523edf4942ba2d261fefb29b` |
+| Settings address | `addr_test1wzpe6d7rmp6v5m3y9zpkp4ydp7t9y0klf9pt5tfxrlhm9xcnpwpk3` |
 | Linear vesting (contracts-library) hash | `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
-| Settings launch transaction | _pending deployment_ |
+| Vesting (stream) address | `addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq` |
+| Settings launch transaction | [`1eff66a8…8302`](https://preprod.cardanoscan.io/transaction/1eff66a8f9d22db71452d039ec10c4b0ceed319369cc2a0fac8e772313188302) |
+| Protocol config | not paused, fee 100 bps (1%) |
 
 Run `just -f off-chain/Justfile status` to print these for any deployment.
+
+### Live run on preprod
+
+[off-chain/scripts/demo.ts](off-chain/scripts/demo.ts) ran the lifecycle against this deployment with short timings. One wallet played every role, so these transactions show the scripts working on a public chain; the devnet test covers separate wallets and a 2-of-3 committee.
+
+| Step | Transaction |
+|---|---|
+| Grant A created: 20 + 30 ada, 1% fee paid, grant token minted | [`92552919…`](https://preprod.cardanoscan.io/transaction/92552919c4a12ddaf60f8437ca359cc4ea1a884f764b5ac2b48357215fd00f08) |
+| Evidence (IPFS CID) submitted for milestone 1 | [`42eb930e…`](https://preprod.cardanoscan.io/transaction/42eb930e157b1ac023e4b24555b66caeeacb3e1b026bb4641f2bcae83e5939de) |
+| Milestone 1 approved: 20 ada into a contracts-library vesting stream | [`690ea68b…`](https://preprod.cardanoscan.io/transaction/690ea68bdf397e9f0e8b8b57f22a1ab6f9e3d8347fdde40a7220c1e019fc4108) |
+| Grantee claims the vested stream (library `claimParts`) | [`064e5010…`](https://preprod.cardanoscan.io/transaction/064e501069619d6ec4f5e6faddadb33f8193f47bc9aec15d04b2bef95acfc141) |
+| Grant B created with a 2-minute deadline | [`666e8815…`](https://preprod.cardanoscan.io/transaction/666e8815a08093f006338752956b74a5fe83ca299221717b439887247977b772) |
+| Grant B deadline missed: clawback to the refund address, token burned | [`cb556292…`](https://preprod.cardanoscan.io/transaction/cb556292cd6cf46036279cc92b2a0353208da2e93311398cf2ad693cea723e70) |
+
+Grant A's second milestone (30 ada, due 17 Dec) is still open, so it shows up in the web app.
 
 ## Security notes
 

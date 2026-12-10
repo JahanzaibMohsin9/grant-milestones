@@ -88,12 +88,20 @@ export function loadEnv(
   } else {
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
     const projectId = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
-    if (!apiKey && !projectId) {
-      missing.push("DEMETER_API_KEY or BLOCKFROST_PROJECT_ID (or start a local devnet: INDEXER_URL)");
+    // A full Blockfrost-compatible endpoint, e.g. copied from the Demeter console.
+    const url = (process.env.BLOCKFROST_URL ?? "").trim().replace(/\/+$/, "");
+    if (!apiKey && !projectId && !url) {
+      missing.push(
+        "BLOCKFROST_URL, DEMETER_API_KEY or BLOCKFROST_PROJECT_ID (or start a local devnet: INDEXER_URL)",
+      );
     }
-    provider = apiKey || !projectId
-      ? { kind: "blockfrost", url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey) }
-      : { kind: "blockfrost", projectId };
+    const net = network in NETWORK_IDS ? network : "preview";
+    provider = url
+      ? // A bare Demeter key pasted here is taken as one.
+        { kind: "blockfrost", url: /^https?:\/\//.test(url) ? url : demeterUrl(net, url) }
+      : apiKey || !projectId
+        ? { kind: "blockfrost", url: demeterUrl(net, apiKey) }
+        : { kind: "blockfrost", projectId };
   }
 
   // A signing wallet is needed in both modes.
@@ -168,9 +176,11 @@ export async function resolveNetwork(
  * a reset devnet needs a fresh `just settings-init`. CARDANO_NETWORK picks the
  * file, so a devnet run never overwrites the preprod deployment.
  */
-export const DEPLOYMENT_FILE = `deployments/${process.env.CARDANO_NETWORK ?? "preview"}${
-  (process.env.INDEXER_URL ?? "").trim() ? "-devnet" : ""
-}.json`;
+export function deploymentFile(): string {
+  const network = process.env.CARDANO_NETWORK ?? "preview";
+  const devnet = (process.env.INDEXER_URL ?? "").trim() ? "-devnet" : "";
+  return `deployments/${network}${devnet}.json`;
+}
 
 /** Everything a network's deployment records: Settings and any committees. */
 export type DeploymentFile = {
@@ -178,12 +188,12 @@ export type DeploymentFile = {
   committees?: Record<string, CommitteeDeployment>;
 };
 
-export function loadDeployment(path = DEPLOYMENT_FILE): DeploymentFile | null {
+export function loadDeployment(path = deploymentFile()): DeploymentFile | null {
   if (!existsSync(path)) return null;
   return JSON.parse(readFileSync(path, "utf-8")) as DeploymentFile;
 }
 
-export function saveDeployment(deployment: DeploymentFile, path = DEPLOYMENT_FILE): void {
+export function saveDeployment(deployment: DeploymentFile, path = deploymentFile()): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
 }

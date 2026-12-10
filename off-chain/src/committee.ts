@@ -148,6 +148,8 @@ export async function launchCommittee(input: {
       },
       applyAuth: { kind: "key", hash: pubKeyHash },
       networkId: networkId === 1 ? 1 : 0,
+      // A WalletConfig with many members outgrows the library's 1.5 ada default.
+      minUtxoLovelace: 2_000_000n + 50_000n * BigInt(input.members.length),
     }),
     registerWithdrawalScript(approval),
   ];

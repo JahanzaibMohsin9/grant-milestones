@@ -81,5 +81,10 @@ streams who="": _install
 claim stream: _install
     npx tsx src/cli.ts claim {{stream}}
 
+# Walk one grant through create → submit → approve → claim, and clawback a
+# second, on the configured network with short timings (about 10 minutes).
+demo: _install
+    npx tsx scripts/demo.ts
+
 clean:
     @rm -rf node_modules dist

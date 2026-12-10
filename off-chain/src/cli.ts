@@ -9,7 +9,7 @@ import { grantTotal, type Milestone } from "./data.js";
 import {
   createGrantContractFromEnv,
   createWalletFromEnv,
-  DEPLOYMENT_FILE,
+  deploymentFile,
   type GrantEnv,
   loadDeployment,
   loadEnv,
@@ -55,7 +55,7 @@ function requireEnv(): GrantEnv {
 function requireDeployment() {
   const deployment = loadDeployment();
   if (deployment === null) {
-    throw new Error(`No deployment (${DEPLOYMENT_FILE} missing). Launch one first: just settings-init`);
+    throw new Error(`No deployment (${deploymentFile()} missing). Launch one first: just settings-init`);
   }
   return deployment;
 }
@@ -84,7 +84,7 @@ function credentialOf(arg: string, networkId: number): Credential {
   if (arg.startsWith("committee:")) {
     const name = arg.slice("committee:".length);
     const committee = requireDeployment().committees?.[name];
-    if (!committee) throw new Error(`No committee "${name}" in ${DEPLOYMENT_FILE}`);
+    if (!committee) throw new Error(`No committee "${name}" in ${deploymentFile()}`);
     return committeeCredential(committee, networkId);
   }
   if (/^[0-9a-f]{56}$/.test(arg)) return { kind: "key", hash: arg };
@@ -181,7 +181,7 @@ async function settingsInit(feeBps: number, applyDelay: number): Promise<void> {
   saveDeployment({ settings: deployment });
   console.log(`Settings launched: not paused, fee ${feeBps} bps to your address.`);
   console.log(`  tx: ${txHash}`);
-  console.log(`  saved to ${DEPLOYMENT_FILE}`);
+  console.log(`  saved to ${deploymentFile()}`);
 }
 
 async function changeSettings(change: { paused?: boolean; feeBps?: number; feeAddress?: string }) {

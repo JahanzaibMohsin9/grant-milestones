@@ -26,6 +26,8 @@ const s = setup();
 const short = (hex: string, n = 6) => (hex.length > 2 * n ? `${hex.slice(0, n)}…${hex.slice(-4)}` : hex);
 const ada = (lovelace: bigint) =>
   `${(Number(lovelace) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 })} ₳`;
+const duration = (ms: number) =>
+  ms >= DAY ? `${Math.round(ms / DAY)}d` : ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.round(ms / 60_000)}min`;
 const date = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -245,7 +247,7 @@ function GrantCard({ grant, me, busy, run }: { grant: GrantState; me: Connected 
       </ol>
       <div className="meta">
         <span>
-          {datum.approved}/{total} approved · each tranche vests over {Math.round(datum.vestingDuration / DAY)}d
+          {datum.approved}/{total} approved · each tranche vests over {duration(datum.vestingDuration)}
         </span>
         <span>Evidence: {datum.evidence ? short(datum.evidence, 10) : "none yet"}</span>
       </div>

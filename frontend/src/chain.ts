@@ -36,8 +36,16 @@ export function setup(): Setup {
   }
   const demeter = (import.meta.env.VITE_DEMETER_API_KEY ?? "").trim();
   const blockfrost = (import.meta.env.VITE_BLOCKFROST_PROJECT_ID ?? "").trim();
+  const url = (import.meta.env.VITE_BLOCKFROST_URL ?? "").trim().replace(/\/+$/, "");
   let provider: BlockfrostProvider;
-  if (demeter) {
+  if (url) {
+    // A bare Demeter key pasted here is taken as one.
+    provider = new BlockfrostProvider(
+      /^https?:\/\//.test(url)
+        ? url
+        : `https://${url}.cardano-${NETWORK}.blockfrost-m1.demeter.run/api/v0`,
+    );
+  } else if (demeter) {
     provider = new BlockfrostProvider(
       `https://${demeter}.cardano-${NETWORK}.blockfrost-m1.demeter.run/api/v0`,
     );
@@ -48,7 +56,7 @@ export function setup(): Setup {
       ok: false,
       problem:
         "No provider key. Copy frontend/.env.example to frontend/.env and set " +
-        "VITE_DEMETER_API_KEY or VITE_BLOCKFROST_PROJECT_ID.",
+        "VITE_BLOCKFROST_URL, VITE_DEMETER_API_KEY or VITE_BLOCKFROST_PROJECT_ID.",
     };
   }
   const d = deployment();

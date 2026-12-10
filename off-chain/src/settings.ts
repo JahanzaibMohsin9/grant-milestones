@@ -52,6 +52,9 @@ import {
  */
 export const PROPOSE_TTL_MS = 180_000;
 
+/** Ada locked with a Settings NFT: covers min-ada for the largest config datum. */
+export const SETTINGS_MIN_LOVELACE = 3_000_000n;
+
 /**
  * The chain's "now": the latest block's time (POSIX ms). Validity ranges built
  * from it never start ahead of the slot the node checks them against, as the
@@ -213,6 +216,8 @@ export async function launchSettings(
     },
     applyAuth: { kind: "key", hash: authKeyHash },
     networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
+    // The config holds an address, so the library's 1.5 ada default is short.
+    minUtxoLovelace: SETTINGS_MIN_LOVELACE,
   });
   const built = await builder.build(parts, { payer: input.wallet });
   return { built, deployment };
