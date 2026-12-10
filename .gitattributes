@@ -1,0 +1,4 @@
+# Shell scripts and Justfiles run under sh/bash: keep LF on every platform.
+*.sh text eol=lf
+Justfile text eol=lf
+*.mjs text eol=lf
