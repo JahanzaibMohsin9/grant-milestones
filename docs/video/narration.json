@@ -1,0 +1,72 @@
+[
+  {
+    "id": "01-title",
+    "visual": "slide:1",
+    "text": "This is GrantMilestones: milestone-gated grant treasuries on Cardano. A funder locks a grant once, and the money moves only when the work is delivered."
+  },
+  {
+    "id": "02-problem",
+    "visual": "slide:2",
+    "text": "Grant programs today often pay a large share up front, wait on multisig holders to coordinate every payout, and track approvals in spreadsheets. When a project stalls, the money is already gone, and the community can't check who approved what."
+  },
+  {
+    "id": "03-product",
+    "visual": "slide:3",
+    "text": "GrantMilestones moves that process on-chain. The whole grant sits in a script. Before each deadline, the grantee posts evidence, such as an IPFS link. When the approver accepts it, that milestone's tranche goes into IOG's linear vesting contract and streams to the grantee. If a deadline passes unmet, anyone can send what's left back to the funder."
+  },
+  {
+    "id": "04-how",
+    "visual": "slide:4",
+    "text": "The approver can be a single key, a two-of-three committee, or a DAO vote. All three run through the same grant validator, written in Aiken on top of IOG's contracts library."
+  },
+  {
+    "id": "05-dashboard",
+    "visual": "shot:dashboard",
+    "text": "Here is the web app, live on preprod. The dashboard needs no wallet. It rebuilds every grant from the chain: what was funded, what is still locked, what was released into streams, and what went back to funders."
+  },
+  {
+    "id": "06-history",
+    "visual": "shot:history",
+    "text": "Every grant has its full history, with links to each transaction. This one was approved by a DAO vote. The grantee submitted an IPFS link as evidence, and closing the vote released twenty ada in the same transaction."
+  },
+  {
+    "id": "07-dao-run",
+    "visual": "log:dao",
+    "text": "This is that run on preprod: governance tokens minted, stake positions opened, a proposal, two votes, the tally, and the closing transaction. The approval script is bound to this one grant, so a winning vote can't be reused for any other."
+  },
+  {
+    "id": "08-fund",
+    "visual": "shot:fund",
+    "text": "Funding a grant takes one form. Choose ada or a stablecoin, set the milestones, deadlines and vesting period, and the whole amount is locked in a single transaction, with a one percent protocol fee."
+  },
+  {
+    "id": "09-grants",
+    "visual": "shot:grants",
+    "text": "From the same app, the grantee submits evidence, the approver decides within a fixed review window, and the grantee claims each stream as it vests."
+  },
+  {
+    "id": "10-library",
+    "visual": "slide:5",
+    "text": "Every moving part comes from the contracts library: vesting streams, the settings that hold the fee and the pause switch, M-of-N committee signatures, DAO voting, and withdraw-zero approvers."
+  },
+  {
+    "id": "11-security",
+    "visual": "slide:6",
+    "text": "Three independent security reviews went over the contracts, and every finding was fixed or documented, with a test for each fix. There are a hundred and seventeen Aiken tests, including property tests, plus off-chain tests and an end-to-end run on a local devnet."
+  },
+  {
+    "id": "12-business",
+    "visual": "slide:7",
+    "text": "The business model is a small fee on grant volume: one percent by default, and never more than five percent, enforced on-chain. Each partner can run its own settings, with its own fee address."
+  },
+  {
+    "id": "13-roadmap",
+    "visual": "slide:9",
+    "text": "Next comes a pilot with a real grant committee, then an independent audit and a mainnet launch with ada and stablecoin grants."
+  },
+  {
+    "id": "14-close",
+    "visual": "slide:10",
+    "text": "GrantMilestones. Fund outcomes, not promises."
+  }
+]

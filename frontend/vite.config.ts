@@ -6,9 +6,11 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 
 // The app uses the off-chain library's source directly (same code the CLI and
 // the devnet tests run), with one copy of Mesh and the contracts-library.
-// Settings come from the root .env and ./.env (VITE_* keys only reach the app).
+// Settings come from ./.env (VITE_* keys only reach the app). A hosted build on
+// Vercel reads ./hosted instead, which holds no key: its /api/chain function
+// adds the key on the server.
 export default defineConfig({
-  envDir: ".",
+  envDir: process.env.VERCEL ? "hosted" : ".",
   plugins: [react(), nodePolyfills({ include: ["buffer", "crypto", "stream", "util"] })],
   resolve: {
     alias: {

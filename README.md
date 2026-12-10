@@ -4,6 +4,7 @@
 
 Built for the Cardano DevX Hackathon (December 2026) with [cardano-init](https://github.com/input-output-hk/cardano-init) and IOG's [contracts-library](https://github.com/input-output-hk/contracts-library).
 
+- **Live app (preprod):** https://grant-milestones.vercel.app, where the dashboard needs no wallet.
 - **Pitch deck:** [docs/pitch.pdf](docs/pitch.pdf), covering the problem, product, business model and profitability.
 - **Specification:** [spec/grants.md](spec/grants.md), covering actors, validators, transactions, invariants and trust assumptions.
 - **Security review:** [SECURITY.md](SECURITY.md), with three independent reviews, their findings, the fixes and the tests that pin them.
@@ -83,6 +84,10 @@ Connect a CIP-30 wallet (Eternl, Lace, Nami…) set to **preprod**, then:
 - watch and claim your vesting streams.
 
 The app uses the same off-chain library as the CLI and the tests.
+
+### Hosting
+
+[frontend/vercel.json](frontend/vercel.json) deploys the app to Vercel (`vercel --prod` in `frontend/`). The hosted build reads [frontend/hosted/.env](frontend/hosted/.env), which holds no key: the browser talks to `/api/chain`, an edge function ([frontend/api/chain.ts](frontend/api/chain.ts)) that forwards a fixed list of Blockfrost-style read endpoints, plus transaction submit and evaluate, to the provider set in the project's `CHAIN_API_URL` (or `BLOCKFROST_PROJECT_ID`) environment variable. Any other path is refused, so the key stays on the server and the proxy cannot be used for anything else. Chain reads are cached at the edge for a few seconds, transactions for a day.
 
 ## Command line
 
@@ -196,7 +201,7 @@ grant-milestones/
 ├── frontend/      Vite + React web app (CIP-30 wallets)
 ├── devnet/        Yaci DevKit lifecycle for `just test`
 ├── spec/          Protocol specification
-├── docs/          Pitch deck (and its generator)
+├── docs/          Pitch deck and demo video (and their generators)
 └── blueprint/     CIP-57 blueprint, written by the on-chain build
 ```
 

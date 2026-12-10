@@ -51,11 +51,14 @@ export function setup(): Setup {
   const url = (import.meta.env.VITE_BLOCKFROST_URL ?? "").trim().replace(/\/+$/, "");
   let provider: BlockfrostProvider;
   if (url) {
-    // A bare Demeter key pasted here is taken as one.
+    // A path ("/api/chain") is the hosted site's own proxy, which keeps the
+    // key on the server. A bare Demeter key pasted here is taken as one.
     provider = new BlockfrostProvider(
-      /^https?:\/\//.test(url)
-        ? url
-        : `https://${url}.cardano-${NETWORK}.blockfrost-m1.demeter.run/api/v0`,
+      url.startsWith("/")
+        ? `${window.location.origin}${url}`
+        : /^https?:\/\//.test(url)
+          ? url
+          : `https://${url}.cardano-${NETWORK}.blockfrost-m1.demeter.run/api/v0`,
     );
   } else if (demeter) {
     provider = new BlockfrostProvider(

@@ -37,3 +37,6 @@ Thumbs.db
 # Throwaway demo wallets for the preprod scripts (never commit)
 off-chain/.demo-wallets.json
 off-chain/.demo-logs/
+
+# Vercel project link and pulled settings
+.vercel/

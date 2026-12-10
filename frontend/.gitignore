@@ -1,0 +1,5 @@
+.vercel
+.env*.local
+.env
+!.env.example
+!hosted/.env

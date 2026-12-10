@@ -212,7 +212,7 @@ c.setFillColor(MUTED)
 c.drawString(56 + bw + gap + 14, 178, "rest goes to the refund address, token burned")
 arrow(56 + bw + gap + 60, by - 4, 56 + bw + gap + 60, 234, DANGER)
 para("A protocol Settings UTxO (contracts-library) holds the pause switch and the fee. Pausing stops new grants "
-     "and approvals but never traps funds: submit, clawback and claims keep working.",
+     "only and never traps funds: submit, approve, clawback and claims keep working.",
      56, 110, 850, size=13, color=MUTED)
 
 # 5. Built on the library -----------------------------------------------
@@ -309,7 +309,7 @@ para("GrantMilestones turns any Cardano grant program into a transparent, milest
      56, 270, 800, size=18, color=MUTED)
 c.setFont("Helvetica", 14)
 c.setFillColor(ACCENT)
-c.drawString(56, 150, "github.com/JahanzaibMohsin9/grant-milestones")
+c.drawString(56, 150, "grant-milestones.vercel.app  ·  github.com/JahanzaibMohsin9/grant-milestones")
 c.setFillColor(MUTED)
 c.drawString(56, 126, "Jahanzeb Mohsin · Cardano DevX Hackathon 2026")
 
