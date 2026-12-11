@@ -14,9 +14,9 @@ import { deploymentFile, NETWORK_ID } from "./chain";
 
 export const REPO_URL = "https://github.com/JahanzaibMohsin9/grant-milestones";
 export const DEMO_VIDEO_URL = "https://youtu.be/qo3oYXt8Y78";
-export const PITCH_URL = `${REPO_URL}/blob/main/docs/pitch.pdf`;
-export const SPEC_URL = `${REPO_URL}/blob/main/spec/grants.md`;
-export const SECURITY_URL = `${REPO_URL}/blob/main/SECURITY.md`;
+export const PITCH_URL = `${REPO_URL}/blob/master/docs/pitch.pdf`;
+export const SPEC_URL = `${REPO_URL}/blob/master/spec/grants.md`;
+export const SECURITY_URL = `${REPO_URL}/blob/master/SECURITY.md`;
 
 const DAY = 86_400_000;
 
