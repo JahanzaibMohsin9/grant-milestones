@@ -1,6 +1,13 @@
 import type { IFetcher } from "@meshsdk/core";
+import type { VestingDatum } from "@contracts-library/meshjs";
 
-import { decodeGrantDatum, type GrantAsset, type GrantDatum, grantTotal } from "./data.js";
+import {
+  assetUnit,
+  decodeGrantDatum,
+  type GrantAsset,
+  type GrantDatum,
+  grantTotal,
+} from "./data.js";
 
 // Every grant's history, rebuilt from the chain: each grant is a thread token
 // under the grant policy, so the token's transactions are the grant's life.
@@ -88,6 +95,25 @@ async function all<T>(fetcher: IFetcher, path: string): Promise<T[]> {
   return out;
 }
 
+/** Run `fn` over `items` with at most `limit` concurrent promises, preserving order. */
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]!, i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 /** The history of every grant minted under `policyId`, newest first. */
 export async function grantHistory(input: {
   fetcher: IFetcher;
@@ -103,18 +129,25 @@ export async function grantHistory(input: {
     if (isNotFound(err)) return []; // No grant minted yet.
     throw err;
   }
-  const records: GrantRecord[] = [];
-  for (const { asset: unit } of assets) {
+  const perAsset = await mapLimit(assets, 3, async ({ asset: unit }) => {
     const txs = await all<{ tx_hash: string; block_time: number }>(
       fetcher,
       `assets/${unit}/transactions?order=asc`,
     );
+    const txUtxos = await mapLimit(txs, 4, async ({ tx_hash }) => {
+      const cached = txCache.get(tx_hash);
+      if (cached) return cached;
+      const utxos = (await get(fetcher, `txs/${tx_hash}/utxos`)) as TxUtxos;
+      txCache.set(tx_hash, utxos);
+      return utxos;
+    });
+
     const events: GrantEvent[] = [];
     let datum: GrantDatum | null = null;
     let status: GrantRecord["status"] = "open";
-    for (const { tx_hash, block_time } of txs) {
-      const utxos = txCache.get(tx_hash) ?? ((await get(fetcher, `txs/${tx_hash}/utxos`)) as TxUtxos);
-      txCache.set(tx_hash, utxos);
+    for (let i = 0; i < txs.length; i++) {
+      const { tx_hash, block_time } = txs[i]!;
+      const utxos = txUtxos[i]!;
       const holds = (s: TxSide) =>
         !s.collateral && !s.reference && s.amount.some((a) => a.unit === unit);
       const decode = (s: TxSide | undefined) =>
@@ -128,10 +161,10 @@ export async function grantHistory(input: {
       if (event?.kind === "clawed back") status = "clawed back";
       datum = after ?? before ?? datum;
     }
-    if (!datum) continue;
+    if (!datum) return null;
     const sum = (kinds: GrantEventKind[]) =>
       events.filter((e) => kinds.includes(e.kind)).reduce((n, e) => n + (e.amount ?? 0n), 0n);
-    records.push({
+    const record: GrantRecord = {
       grantId: unit.slice(policyId.length),
       asset: datum.asset,
       status,
@@ -141,7 +174,64 @@ export async function grantHistory(input: {
       returned: sum(["clawed back"]),
       locked: status === "open" ? grantTotal(datum.milestones) : 0n,
       datum,
-    });
+    };
+    return record;
+  });
+  return perAsset
+    .filter((r): r is GrantRecord => r !== null)
+    .sort((a, b) => (b.events[0]?.time ?? 0) - (a.events[0]?.time ?? 0));
+}
+
+export type DecodedEvidence =
+  | { kind: "ipfs"; text: string; href: string }
+  | { kind: "url"; text: string; href: string }
+  | { kind: "hash"; hex: string };
+
+/** Decode hex-encoded evidence into an IPFS link, HTTPS/HTTP URL, or raw hash. */
+export function decodeEvidence(hex: string): DecodedEvidence {
+  const text = hex.match(/../g)?.map((h) => String.fromCharCode(parseInt(h, 16))).join("") ?? "";
+  if (/^(bafy|Qm)[0-9A-Za-z]+$/.test(text)) {
+    return { kind: "ipfs", text, href: `https://ipfs.io/ipfs/${text}` };
   }
-  return records.sort((a, b) => (b.events[0]?.time ?? 0) - (a.events[0]?.time ?? 0));
+  if (/^https?:\/\/\S+$/.test(text)) {
+    return { kind: "url", text, href: text };
+  }
+  return { kind: "hash", hex };
+}
+
+/**
+ * Match a vesting stream UTxO at the shared contracts-library vesting address
+ * against the grants of a deployment: checks beneficiary, locker (approver),
+ * asset, vesting/claim durations, and an approval event of that amount.
+ */
+export function matchGrantStream(
+  stream: { datum: VestingDatum },
+  records: Pick<GrantRecord, "grantId" | "asset" | "datum" | "events">[],
+): Pick<GrantRecord, "grantId" | "asset" | "datum" | "events"> | undefined {
+  const { datum: sd } = stream;
+  if (sd.vesting.length !== 1) return undefined;
+  const tranche = sd.vesting[0]!;
+  const unit = assetUnit(tranche);
+  const vestMs = sd.endTime - sd.startTime;
+  const claimMs = sd.recoveryTime - sd.endTime;
+
+  return records.find((r) => {
+    if (
+      sd.beneficiary.kind !== r.datum.grantee.kind ||
+      sd.beneficiary.hash !== r.datum.grantee.hash ||
+      sd.locker.kind !== r.datum.approver.kind ||
+      sd.locker.hash !== r.datum.approver.hash ||
+      unit !== assetUnit(r.asset) ||
+      vestMs !== r.datum.vestingDuration ||
+      claimMs !== r.datum.claimWindow
+    ) {
+      return false;
+    }
+    return r.events.some(
+      (e) =>
+        (e.kind === "approved" || e.kind === "completed") &&
+        e.amount === tranche.total &&
+        Math.abs(sd.startTime - e.time) <= 86_400_000,
+    );
+  });
 }

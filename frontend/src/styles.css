@@ -83,3 +83,27 @@ code { font-size: 13px; }
 .timeline a, .ledger a { color: var(--accent); }
 .small { font-size: 12px; margin: 0; }
 select { background: #0f141a; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.proof-links { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.proof-links a, dd a, .plain-link { color: var(--accent); text-decoration: none; }
+.proof-links a:hover, dd a:hover, .plain-link:hover { text-decoration: underline; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { background: #10161d; border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; }
+.chip.on { background: #192b47; border-color: var(--accent); color: var(--text); }
+.badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #1f2a37; color: var(--muted); vertical-align: middle; }
+.badge-dao { background: #1e2547; color: #9db7ff; }
+.badge-committee { background: #173029; color: var(--ok); }
+.badge-key { background: #1f2a37; color: var(--muted); }
+.badge-script { background: #292338; color: #c4a7ff; }
+.badge-ada { background: #182332; color: #8cb4ff; }
+.badge-token { background: #2c2411; color: var(--warn); }
+.detail-panel { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; }
+.note { background: #10161d; border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 10px; font-size: 13px; color: var(--muted); }
+.field-group { display: flex; flex-direction: column; gap: 6px; }
+.field-label { font-size: 13px; color: var(--muted); }
+.warn-text { color: var(--warn); }
+.ok-text { color: var(--ok); }
+.link-btn { background: none; border: none; padding: 0; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.verify-box, .cosign-panel { background: #10161d; border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.cosign-body { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+textarea { background: #0f141a; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font-size: 12px; font-family: monospace; width: 100%; resize: vertical; }

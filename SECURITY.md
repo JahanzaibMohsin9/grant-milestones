@@ -64,8 +64,11 @@ These are accepted, not fixed. Each is documented in the spec.
   unclaimed funds to any address. This is the library's `Cancel`. Grantees
   have `claim_window` to claim.
 - Surplus grant asset above the milestone sum leaves with the last approval.
-- The off-chain stream listing trusts any vesting UTxO naming the grantee as
-  beneficiary. Streams carry no thread token.
+- The off-chain dashboard (`matchGrantStream`) checks vesting UTxOs against known
+  grant records by beneficiary, locker (`approver`), asset, vesting/claim
+  durations, and a matching approval event within the validity window. Streams
+  themselves still carry no thread token, so an identical stream locked by the
+  same approver key in the same window would also match.
 
 ## Reporting
 

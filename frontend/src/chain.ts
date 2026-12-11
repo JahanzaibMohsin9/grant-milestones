@@ -1,5 +1,6 @@
 import { BlockfrostProvider, BrowserWallet, deserializeAddress } from "@meshsdk/core";
 import {
+  type CommitteeDeployment,
   GrantContract,
   hasBundledBlueprint,
   ProtocolSettings,
@@ -14,13 +15,23 @@ import {
 export type Network = "preview" | "preprod" | "mainnet";
 
 export const NETWORK = (import.meta.env.VITE_CARDANO_NETWORK ?? "preprod") as Network;
-const NETWORK_ID = NETWORK === "mainnet" ? 1 : 0;
+export const NETWORK_ID = NETWORK === "mainnet" ? 1 : 0;
 
 /** What the off-chain CLI and demos record per network. */
 export type DeploymentFile = {
   settings: SettingsDeployment;
+  committees?: Record<string, CommitteeDeployment>;
   /** Tokens grants may be paid in, by symbol (e.g. the preprod test stablecoin). */
   assets?: Record<string, { policyId: string; assetName: string; decimals: number }>;
+  dao?: {
+    governanceToken: string;
+    settingsPolicy: string;
+    stakeValidator: string;
+    proposalValidator: string;
+    voteValidator: string;
+    demoGrant?: string;
+    demoApprover?: string;
+  };
 };
 
 // Every deployment the CLI recorded; the one for this network is used.
@@ -136,4 +147,12 @@ export function explorerTx(hash: string): string {
 
 export function explorerToken(unit: string): string {
   return `${EXPLORER}/token/${unit}`;
+}
+
+export function explorerAddress(address: string): string {
+  return `${EXPLORER}/address/${address}`;
+}
+
+export function explorerPolicy(policyId: string): string {
+  return `${EXPLORER}/tokenPolicy/${policyId}`;
 }

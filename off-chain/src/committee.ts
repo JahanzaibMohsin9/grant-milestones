@@ -10,19 +10,24 @@ import {
   type PlutusScript,
   referenceInput,
   resolveScriptHash,
+  scriptAddress,
+  serializeAddressObj,
   toMeshUtxo,
   TxBuilder,
   type TxWallet,
+  type UTxO,
 } from "@meshsdk/core";
 import {
   type Credential,
   launchParts,
+  type ProposalDatum,
   registerWithdrawalScript,
   type ScriptAuthorizer,
   SETTINGS_TOKEN_NAME,
   type SettingsParams,
   settingsScript,
   settingsScriptAddress,
+  type WalletConfig,
   walletConfigToData,
 } from "@contracts-library/meshjs";
 
@@ -33,6 +38,7 @@ import {
   LANGUAGE_VERSION,
   type SettingsRef,
 } from "./chain.js";
+import { decodeCommitteeSettings, decodeProposalDatum } from "./data.js";
 
 // A grant committee: an M-of-N approver. Its members and threshold are a
 // smart-wallet `WalletConfig` held by its own contracts-library Settings
@@ -199,4 +205,59 @@ export function daoApprovalScript(
     "Mesh",
   );
   return { code, version: LANGUAGE_VERSION };
+}
+
+/** The `dao_approval` approver credential bound to one grant. */
+export function daoCredential(
+  proposalPolicy: string,
+  grantPolicy: string,
+  grantId: string,
+): Credential {
+  const script = daoApprovalScript(proposalPolicy, grantPolicy, grantId);
+  return { kind: "script", hash: resolveScriptHash(script.code, script.version) };
+}
+
+/** Read the committee's live `WalletConfig` (members & threshold) from chain. */
+export async function readCommitteeConfig(
+  fetcher: IFetcher,
+  deployment: CommitteeDeployment,
+  networkId: number,
+): Promise<WalletConfig> {
+  const ref = committeeSettingsRef(deployment, networkId);
+  const utxo = await findSettingsUtxo(fetcher, ref);
+  if (utxo === undefined || !utxo.output.plutusData) {
+    throw new Error(`Committee Settings UTxO not found at ${ref.address}`);
+  }
+  return decodeCommitteeSettings(utxo.output.plutusData);
+}
+
+export type DaoProposalState = {
+  proposalId: string;
+  utxo: UTxO;
+  datum: ProposalDatum;
+};
+
+/** Open proposals at a contracts-library DAO proposal validator. */
+export async function listDaoProposals(
+  fetcher: IFetcher,
+  proposalPolicy: string,
+  networkId: number,
+): Promise<DaoProposalState[]> {
+  const address = serializeAddressObj(scriptAddress(proposalPolicy), networkId);
+  const utxos = await fetcher.fetchAddressUTxOs(address);
+  const proposals: DaoProposalState[] = [];
+  for (const utxo of utxos) {
+    const token = utxo.output.amount.find((a) => a.unit.startsWith(proposalPolicy));
+    if (!token || !utxo.output.plutusData) continue;
+    try {
+      proposals.push({
+        proposalId: token.unit.slice(proposalPolicy.length),
+        utxo,
+        datum: decodeProposalDatum(utxo.output.plutusData),
+      });
+    } catch {
+      // Ignore non-proposal UTxOs at the script address.
+    }
+  }
+  return proposals;
 }

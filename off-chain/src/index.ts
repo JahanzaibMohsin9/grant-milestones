@@ -7,6 +7,8 @@
 // mnemonic, persisting the deployment) live behind the
 // "grant-milestones-off-chain/node" subpath so they never reach a browser
 // bundle.
+export type { BuiltTxJSON } from "@meshsdk/core";
+export type { Credential, ProposalDatum, ProposalStatus, VestingDatum, WalletConfig } from "@contracts-library/meshjs";
 export * from "./chain.js";
 export * from "./committee.js";
 export * from "./contract.js";

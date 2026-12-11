@@ -10,6 +10,16 @@ Built for the Cardano DevX Hackathon (December 2026) with [cardano-init](https:/
 - **Specification:** [spec/grants.md](spec/grants.md), covering actors, validators, transactions, invariants and trust assumptions.
 - **Security review:** [SECURITY.md](SECURITY.md), with three independent reviews, their findings, the fixes and the tests that pin them.
 
+![GrantMilestones live preprod dashboard](docs/dashboard.png)
+
+## 30-second judge walkthrough
+
+No wallet needed to inspect everything live on Preprod:
+
+1. **Open [grant-milestones.vercel.app](https://grant-milestones.vercel.app):** the **Dashboard** reconstructs all 7 Preprod grants from their thread tokens (`5 open · 1 completed · 1 clawed back`), tags governance (`DAO Vote`, `2-of-3 Committee`, `Key`) and asset (`ADA`, `tUSD`), and verifies active vesting streams against grant approvals (`matchGrantStream`).
+2. **Filter by `Completed` (`e399b7…3fa3`) or `DAO Vote` (`7d1302…087a`):** inspect submitted `ipfs://` evidence, live DAO proposal status, and atomic execution ([`ecb93cd6…`](https://preprod.cardanoscan.io/transaction/ecb93cd6354460979c4a7965c3d5fc7e5ad68734ed4c4f068e79f1aad732b45a)), or click **Verify terms** and paste `DAO demo: v1 release` to verify the on-chain SHA-256 `termsHash`.
+3. **Switch to `Open grants` → `74a583…7f46` (`2-of-3 Committee`):** expand **Co-sign approval** to build, partially sign, and exchange `BuiltTx` JSON witnesses between committee members directly in the browser, or inspect **Protocol** for every live script hash and Cardanoscan link.
+
 ## Team
 
 | Name | Role |
@@ -63,7 +73,7 @@ just test     # Aiken tests, off-chain tests, frontend type-check, devnet e2e
 `just test` runs, in order:
 
 1. **On-chain:** 117 Aiken tests (108 unit, 9 property-based). They cover every rule, including attacks: stealing tranches, rewriting the datum, leaking value, fake vesting scripts, double satisfaction, late submission, early or redirected clawback, a DAO win reused for another grant, and approval after the decision window.
-2. **Off-chain:** 38 tests: datum round trips, script derivation, parameter checks and grant-history reading.
+2. **Off-chain:** 48 tests: datum/committee/DAO round trips, script derivation, parameter/fee checks, grant-history reading and stream provenance matching.
 3. **Devnet end-to-end** on an ephemeral Yaci devnet ([off-chain/src/grant.integration.test.ts](off-chain/src/grant.integration.test.ts)):
    - a key-approved grant goes through create (fee paid) → submit → approve → claim the vested stream → final approval, which burns the grant token;
    - a 2-of-3 committee grant: one signature is refused, two approve, and the expired milestone is clawed back to the refund address.
@@ -75,14 +85,15 @@ cp frontend/.env.example frontend/.env   # add VITE_DEMETER_API_KEY or VITE_BLOC
 just frontend                            # http://localhost:5173
 ```
 
-The **Dashboard** tab needs no wallet. It reads every grant from the chain and shows what was funded, released, streaming and returned, plus each grant's history with evidence links and transactions.
+The **Dashboard** tab needs no wallet. It reads every grant from the chain, badges each grant's governance mode (Key, 2-of-3 Committee, or DAO Vote) and asset (ADA or tUSD), matches active vesting streams against verified grant approvals, and shows what was funded, released, streaming and returned alongside each grant's evidence and transaction history.
 
 Connect a CIP-30 wallet (Eternl, Lace, Nami…) set to **preprod**, then:
-- fund a grant in ada, or in a token from the deployment file (on preprod, the demo stablecoin tUSD);
-- as the grantee, submit evidence;
-- as the approver, approve within the decision window;
+- fund a grant in ada, or in a token from the deployment file (on preprod, the demo stablecoin tUSD), choosing a key, a deployment committee (`board`), or any script credential as approver;
+- as the grantee, submit evidence (IPFS CID or URL hash) and verify milestone deliverable text against the on-chain `termsHash`;
+- as a single-key approver, approve within the decision window, or as a committee member, co-sign & exchange partial `BuiltTx` witnesses in the browser;
+- watch live DAO proposal stages (`Draft` / `Voting` / `Tally`) on DAO-governed grants;
 - once a milestone has expired, return its funds to the funder (anyone can);
-- watch and claim your vesting streams.
+- watch and claim your vesting streams (showing remaining balance vs. total and verified grant provenance).
 
 The app uses the same off-chain library as the CLI and the tests.
 
@@ -182,6 +193,17 @@ The scripts in [off-chain/scripts/](off-chain/scripts/) ran each approval path a
 | Grantee claims 250 tUSD | [`b20c1856…`](https://preprod.cardanoscan.io/transaction/b20c1856806d0ab4edc18cf5f9936b8bf05b9bb01e106527cbd973032dfd7feb) |
 
 The first tUSD run found a bug: a token grant locked too little ada for its datum once evidence was added. It is fixed and recorded in [SECURITY.md](SECURITY.md). The grant from that run ([`e03b93bb…`](https://preprod.cardanoscan.io/transaction/e03b93bb7c374883929861d05cb36900b04d2f2478370e2a73ca83f4154b6f74)) is still open.
+
+**Completed grant (full lifecycle)** — separate operator and grantee wallets, both milestones delivered, thread token burned, both streams claimed (`e399b765…3fa3`):
+
+| Step | Transaction |
+|---|---|
+| Grant created: 15 + 25 ada, 1% fee paid, grant token minted | [`72810ea8…`](https://preprod.cardanoscan.io/transaction/72810ea8e55fb1d2ef5720006df3f785c3943430ac030598fb3fd13466e53f28) |
+| Milestone 1 evidence (IPFS CID) submitted by grantee | [`3d82a0a6…`](https://preprod.cardanoscan.io/transaction/3d82a0a649ff3f229a659f161b10813944dc109964c0218cdeb5808d8f29448d) |
+| Milestone 1 approved: 15 ada into a vesting stream | [`0052581e…`](https://preprod.cardanoscan.io/transaction/0052581ed25b8d45c105521a27a23efc3a46baf8a374950a85b924d75aefc896) |
+| Milestone 2 evidence (IPFS CID) submitted by grantee | [`aca7ec51…`](https://preprod.cardanoscan.io/transaction/aca7ec51415a3e744f6145963ec7e1652d9f082cd26978ad0f234bb095879202) |
+| Milestone 2 approved: 25 ada into a vesting stream, grant token burned (`completed`) | [`bb9aab98…`](https://preprod.cardanoscan.io/transaction/bb9aab984530b5c681d2b95bd28c0f29de206a415a39e4aecd2cbf339a44e172) |
+| Grantee claims both vested streams (15 ada + 25 ada) | [`6e04cf4c…`](https://preprod.cardanoscan.io/transaction/6e04cf4cbcae6cdd50f5f1619341681ac55c57f11ff7a9812c87d4231d322367) [`5d5f2d60…`](https://preprod.cardanoscan.io/transaction/5d5f2d6046597bad3969a05fc8a5ab39c9cbd3943486da2251b0331296c4d984) |
 
 Grant A, the committee grant, the DAO grant and the tUSD grant each still have their second milestone open, so they show up in the web app.
 

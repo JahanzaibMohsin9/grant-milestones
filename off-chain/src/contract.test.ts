@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { getBundledValidators, hasBundledBlueprint } from "./chain.js";
-import { committeeCredential, committeeSettingsRef, type CommitteeDeployment } from "./committee.js";
+import { committeeCredential, committeeSettingsRef, daoCredential, type CommitteeDeployment } from "./committee.js";
 import {
   assertGrantParams,
   type CreateGrantParams,
@@ -84,6 +84,16 @@ describe("grant scripts", () => {
     expect(committeeSettingsRef(committee(0), 0).policyId).not.toBe(
       settingsRefFor(deployment(0), 0).policyId,
     );
+  });
+
+  it.runIf(bundled)("derives a unique DAO approver credential per grant id", () => {
+    const proposalPolicy = "aa".repeat(28);
+    const grantPolicy = offlineContract().policyId;
+    const a = daoCredential(proposalPolicy, grantPolicy, "11".repeat(32));
+    const b = daoCredential(proposalPolicy, grantPolicy, "22".repeat(32));
+    expect(a.kind).toBe("script");
+    expect(a.hash).toMatch(/^[0-9a-f]{56}$/);
+    expect(a.hash).not.toBe(b.hash);
   });
 });
 

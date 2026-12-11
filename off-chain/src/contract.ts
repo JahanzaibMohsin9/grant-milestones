@@ -2,6 +2,7 @@ import {
   applyParamsToScript,
   type Asset,
   type BuiltTx,
+  type BuiltTxJSON,
   minCoin,
   mint,
   networkConfig,
@@ -46,12 +47,14 @@ import {
   createRedeemer,
   decodeGrantDatum,
   decodeVestingDatum,
+  effectiveGrantFee,
   type GrantAsset,
   type GrantDatum,
   grantDatumToData,
   grantFee,
   grantTotal,
   type Milestone,
+  MIN_FEE_OUTPUT,
   type ProtocolConfig,
   submitRedeemer,
 } from "./data.js";
@@ -90,8 +93,7 @@ export const ADA_GRANT_DEPOSIT = 2_000_000n;
 /** How long submit and approve transactions stay valid (well under a day). */
 export const TX_TTL_MS = 10 * 60 * 1000;
 
-/** Smallest fee output: a plain ada output must hold the ledger minimum. */
-const MIN_FEE_OUTPUT = 1_000_000n;
+export { MIN_FEE_OUTPUT };
 
 /** Parameters of a new grant. Times are milliseconds. */
 export type CreateGrantParams = {
@@ -273,6 +275,11 @@ export class GrantContract {
     return (await this.settingsUtxo()).config;
   }
 
+  /** Restore a partially-signed transaction from JSON (`BuiltTx.toJSON()`). */
+  restoreTx(json: BuiltTxJSON): Promise<BuiltTx> {
+    return this.builder.restore(json);
+  }
+
   private async now(auth?: Authorization): Promise<number> {
     return auth?.now ?? (await chainTime(this.provider));
   }
@@ -307,19 +314,22 @@ export class GrantContract {
     return { utxo, grantId, datum: decodeGrantDatum(utxo.output.plutusData!, this.networkId) };
   }
 
-  /** Tranche streams, optionally only those of one beneficiary. */
-  async listStreams(beneficiary?: Credential): Promise<StreamState[]> {
+  /** Tranche streams, optionally filtered by beneficiary and/or locker. */
+  async listStreams(beneficiary?: Credential, locker?: Credential): Promise<StreamState[]> {
     const utxos = await this.provider.fetchAddressUTxOs(this.streamAddress);
     const streams: StreamState[] = [];
     for (const utxo of utxos) {
       if (!utxo.output.plutusData) continue;
       try {
         const datum = decodeVestingDatum(utxo.output.plutusData);
-        if (
+        const matchesBeneficiary =
           beneficiary === undefined ||
           (datum.beneficiary.kind === beneficiary.kind &&
-            datum.beneficiary.hash === beneficiary.hash)
-        ) {
+            datum.beneficiary.hash === beneficiary.hash);
+        const matchesLocker =
+          locker === undefined ||
+          (datum.locker.kind === locker.kind && datum.locker.hash === locker.hash);
+        if (matchesBeneficiary && matchesLocker) {
           streams.push({ utxo, datum });
         }
       } catch {
@@ -399,7 +409,7 @@ export class GrantContract {
         output({
           address: config.feeAddress,
           value: isAda
-            ? { lovelace: fee > MIN_FEE_OUTPUT ? fee : MIN_FEE_OUTPUT }
+            ? { lovelace: effectiveGrantFee(total, config.feeBps, asset) }
             : { [assetUnit(asset)]: fee },
           label: "fee",
         }),

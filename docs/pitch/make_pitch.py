@@ -239,7 +239,7 @@ card(56, 170, 410, 230, "Invariants (spec/grants.md)",
 card(494, 170, 410, 230, "Evidence",
      "Three independent reviews (value flow, authorization and time, library fit); every finding "
      "fixed or documented in SECURITY.md, each with a test. 117 Aiken tests (108 unit, 9 "
-     "property-based) attack every rule, plus 38 off-chain tests and a devnet end-to-end run "
+     "property-based) attack every rule, plus 48 off-chain tests and a devnet end-to-end run "
      "for a key approver and a 2-of-3 committee.", ACCENT, size=14)
 para("Trust model: the approver decides whether work is done, within a fixed window. A DAO vote approves "
      "only the grant it names. An expired milestone can be returned by anyone, only to the funder.",
@@ -280,11 +280,11 @@ para("Go-to-market: pilot with one grant committee on preprod, then a mainnet pr
 # 9. Roadmap -------------------------------------------------------------
 slide("Roadmap", "What's next")
 phases = [
-    ("Now (hackathon)", "Live on preprod: key, 2-of-3 committee and DAO-vote approvals, stablecoin grants, "
-     "public dashboard; security review; devnet e2e", OK),
-    ("Q1", "Pilot with a grant committee on preprod; committee signing in the web app; IPFS evidence upload", ACCENT),
+    ("Now (hackathon)", "Live on preprod: key, 2-of-3 committee (browser co-signing) & DAO-vote approvals, "
+     "tUSD stablecoins, key-less dashboard, terms verifier, demo video & security review", OK),
+    ("Q1", "Pilot with a Cardano grant committee on preprod; IPFS file upload; DAO proposal creation UI", ACCENT),
     ("Q2", "Independent audit; mainnet launch (ada, USDM, iUSD); reporting and CSV exports", WARN),
-    ("Q3+", "White-label partners; partial approvals; DAO proposal UI; analytics for funders", MUTED),
+    ("Q3+", "White-label partners; partial milestone approvals; analytics for treasuries and funders", MUTED),
 ]
 y = 390
 for h, b, col in phases:
@@ -309,7 +309,7 @@ para("GrantMilestones turns any Cardano grant program into a transparent, milest
      56, 270, 800, size=18, color=MUTED)
 c.setFont("Helvetica", 14)
 c.setFillColor(ACCENT)
-c.drawString(56, 150, "grant-milestones.vercel.app  ·  github.com/JahanzaibMohsin9/grant-milestones")
+c.drawString(56, 150, "grant-milestones.vercel.app  ·  youtu.be/qo3oYXt8Y78  ·  github.com/JahanzaibMohsin9/grant-milestones")
 c.setFillColor(MUTED)
 c.drawString(56, 126, "Jahanzeb Mohsin · Cardano DevX Hackathon 2026")
 

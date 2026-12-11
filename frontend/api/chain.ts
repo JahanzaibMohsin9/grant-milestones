@@ -13,9 +13,9 @@ const READS = [
   /^txs\/[0-9a-f]{64}(\/utxos|\/redeemers)?$/,
   /^assets\/[0-9a-f]+(\/transactions|\/history|\/addresses)?$/,
   /^assets\/policy\/[0-9a-f]{56}$/,
-  /^blocks\/latest$/,
-  /^epochs\/latest\/parameters$/,
-  /^scripts\/[0-9a-f]{56}(\/cbor)?$/,
+  /^blocks\/(latest|[0-9a-f]{64})$/,
+  /^epochs\/(latest|\d+)\/parameters$/,
+  /^scripts\/[0-9a-f]{56}(\/(cbor|json))?$/,
   /^scripts\/datum\/[0-9a-f]{64}(\/cbor)?$/,
   /^genesis$/,
 ];

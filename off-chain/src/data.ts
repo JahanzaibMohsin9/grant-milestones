@@ -11,7 +11,10 @@ import {
   type Credential,
   credentialToData,
   option,
+  type ProposalDatum,
+  type ProposalStatus,
   type VestingDatum,
+  type WalletConfig,
 } from "@contracts-library/meshjs";
 
 // Plutus data encoding of the grant types. The constructor layouts mirror
@@ -245,6 +248,65 @@ export function decodeVestingDatum(datumCbor: string): VestingDatum {
   };
 }
 
+/** Decode a smart-wallet `WalletConfig { members, threshold }`. */
+export function decodeWalletConfig(value: PlutusJson | undefined): WalletConfig {
+  const f = constr(value, "WalletConfig");
+  if (f.length !== 2) throw new Error("Not a WalletConfig");
+  return {
+    members: list(f[0], "members").map((m) => bytes(m, "member")),
+    threshold: Number(int(f[1], "threshold")),
+  };
+}
+
+/** Decode a committee's `SettingsDatum` inline CBOR to its live `WalletConfig`. */
+export function decodeCommitteeSettings(datumCbor: string): WalletConfig {
+  const json = deserializeDatum<PlutusJson>(datumCbor);
+  const [current] = constr(json, "SettingsDatum");
+  return decodeWalletConfig(current);
+}
+
+/** Decode a contracts-library DAO `ProposalDatum` inline CBOR. */
+export function decodeProposalDatum(datumCbor: string): ProposalDatum {
+  const json = deserializeDatum<PlutusJson>(datumCbor);
+  const f = constr(json, "ProposalDatum");
+  if (f.length !== 5) throw new Error("Not a ProposalDatum");
+  const th = constr(f[0], "ProposalThresholds");
+  const tm = constr(f[1], "ProposalTimingConfig");
+  if (th.length !== 5 || tm.length !== 3) throw new Error("Malformed ProposalDatum");
+  const statusIdx = constrIndex(f[3]);
+  const statusFields = constr(f[3], "ProposalStatus");
+  let status: ProposalStatus;
+  if (statusIdx === 0) {
+    status = { kind: "Draft", cosigningStake: int(statusFields[0], "cosigning_stake") };
+  } else if (statusIdx === 1) {
+    status = { kind: "Voting" };
+  } else if (statusIdx === 2) {
+    status = {
+      kind: "Tally",
+      votes: list(statusFields[0], "votes").map((v) => int(v, "vote count")),
+    };
+  } else {
+    throw new Error(`Unknown ProposalStatus constructor ${statusIdx}`);
+  }
+  return {
+    thresholds: {
+      create: int(th[0], "create"),
+      cosign: int(th[1], "cosign"),
+      accept: int(th[2], "accept"),
+      vote: int(th[3], "vote"),
+      execute: int(th[4], "execute"),
+    },
+    timingConfig: {
+      draftLength: Number(int(tm[0], "draftLength")),
+      votingLength: Number(int(tm[1], "votingLength")),
+      tallyLength: Number(int(tm[2], "tallyLength")),
+    },
+    startTime: Number(int(f[2], "startTime")),
+    status,
+    results: list(f[4], "results").map((r) => bytes(r, "result script hash")),
+  };
+}
+
 /** The Mesh asset unit of a grant asset ("lovelace" for ada). */
 export function assetUnit(asset: GrantAsset): string {
   return asset.policyId === "" ? "lovelace" : asset.policyId + asset.assetName;
@@ -255,7 +317,24 @@ export function grantTotal(milestones: Milestone[]): bigint {
   return milestones.reduce((acc, m) => acc + m.amount, 0n);
 }
 
+/** Smallest fee output: a plain ada output must hold the ledger minimum. */
+export const MIN_FEE_OUTPUT = 1_000_000n;
+
 /** The fee `Create` requires: floor(total * fee_bps / 10000). */
 export function grantFee(total: bigint, feeBps: number): bigint {
   return (total * BigInt(feeBps)) / 10_000n;
+}
+
+/**
+ * The fee the off-chain builder pays: `grantFee`, raised to `MIN_FEE_OUTPUT`
+ * when paying a positive ada fee (a plain ada output must hold the ledger min).
+ */
+export function effectiveGrantFee(
+  total: bigint,
+  feeBps: number,
+  asset: GrantAsset = ADA_ASSET,
+): bigint {
+  const fee = grantFee(total, feeBps);
+  if (fee <= 0n || asset.policyId !== "") return fee;
+  return fee > MIN_FEE_OUTPUT ? fee : MIN_FEE_OUTPUT;
 }
